@@ -1,11 +1,11 @@
-| Método | Escenario | Precisión | Recall | F1 | IoU | Exactitud | Recall obj. | Precisión obj. |
+| Método | Imágenes | Precisión | Recall | F1 | IoU | Exactitud | Recall obj. | Precisión obj. |
 |---|---|---|---|---|---|---|---|---|
-| Umbral Cr-Cb + morfología | todas | 0.765 | 0.624 | 0.687 | 0.524 | 0.9734 | 0.654 | 0.725 |
-| Etapa A (RF píxel) | todas | 0.813 | 0.702 | 0.754 | 0.605 | 0.9785 | 0.773 | 0.783 |
-| Etapa A + B (sistema final) | todas | 0.765 | 0.774 | 0.770 | 0.626 | 0.9783 | 0.783 | 0.839 |
-| Umbral Cr-Cb + morfología | A | 0.815 | 0.620 | 0.704 | 0.543 | 0.9647 | 0.646 | 0.834 |
-| Etapa A (RF píxel) | A | 0.843 | 0.697 | 0.763 | 0.617 | 0.9707 | 0.766 | 0.857 |
-| Etapa A + B (sistema final) | A | 0.772 | 0.772 | 0.772 | 0.629 | 0.9692 | 0.784 | 0.843 |
-| Umbral Cr-Cb + morfología | B | 0.328 | 0.745 | 0.456 | 0.295 | 0.9908 | 0.810 | 0.209 |
-| Etapa A (RF píxel) | B | 0.456 | 0.838 | 0.590 | 0.419 | 0.9940 | 0.893 | 0.281 |
-| Etapa A + B (sistema final) | B | 0.622 | 0.825 | 0.710 | 0.550 | 0.9965 | 0.774 | 0.768 |
+| Umbral Cr-Cb + morfología | todas | 0.681 | 0.283 | 0.399 | 0.250 | 0.9772 | 0.274 | 0.634 |
+| Etapa A (clasificador por píxel) | todas | 0.692 | 0.305 | 0.423 | 0.269 | 0.9777 | 0.315 | 0.648 |
+| Etapa A + B (sistema final) | todas | 0.793 | 0.332 | 0.468 | 0.306 | 0.9797 | 0.342 | 0.899 |
+| Umbral Cr-Cb + morfología | img 150–165 | 0.677 | 0.548 | 0.606 | 0.434 | 0.9828 | 0.546 | 0.622 |
+| Etapa A (clasificador por píxel) | img 150–165 | 0.697 | 0.637 | 0.666 | 0.499 | 0.9846 | 0.642 | 0.661 |
+| Etapa A + B (sistema final) | img 150–165 | 0.793 | 0.685 | 0.735 | 0.581 | 0.9881 | 0.698 | 0.899 |
+| Umbral Cr-Cb + morfología | img 166–179 | 0.741 | 0.039 | 0.074 | 0.039 | 0.9707 | 0.011 | 0.730 |
+| Etapa A (clasificador por píxel) | img 166–179 | 0.072 | 0.000 | 0.001 | 0.000 | 0.9698 | 0.000 | 0.083 |
+| Etapa A + B (sistema final) | img 166–179 | 0.832 | 0.008 | 0.016 | 0.008 | 0.9702 | 0.000 | 0.900 |

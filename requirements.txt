@@ -1,7 +1,10 @@
-joblib==1.5.3
+# Librerías que usa el notebook
+ipykernel==6.31.0
 matplotlib==3.9.4
 numpy==2.0.2
-opencv-python==5.1.0.95
-scikit-image==0.24.0
-scikit-learn==1.6.1
+opencv-python-headless==4.14.0.94
+optuna==5.0.0
 scipy==1.13.1
+# Visualización. FiftyOne instala por su cuenta scikit-learn y scikit-image,
+# que necesita internamente; el código del proyecto no los usa.
+fiftyone==1.16.0
