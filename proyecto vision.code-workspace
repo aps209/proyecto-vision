@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"name": "proyecto vision",
+			"path": "."
+		},
+		{
+			"name": "manzanas_test_set",
+			"path": "../../Downloads/manzanas_test_set"
+		}
+	],
+	"settings": {}
+}

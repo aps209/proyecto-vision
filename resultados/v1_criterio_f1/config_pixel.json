@@ -1,0 +1,7 @@
+{
+  "tipo": "rf",
+  "n_arboles": 150,
+  "profundidad": 22,
+  "min_muestras": 2,
+  "frac_caract": 0.4975676870559318
+}

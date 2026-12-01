@@ -1,0 +1,1070 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------------------
+% Memoria del proyecto final de Visión por Computador I (curso 2026/2027)
+% Compilar con:  tectonic memoria.tex   (o pdflatex/xelatex dos veces)
+% ---------------------------------------------------------------------------
+
+\usepackage{iftex}
+\ifTUTeX
+  \usepackage{fontspec}
+\else
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage[spanish,es-tabla,es-nodecimaldot]{babel}
+\ifTUTeX\else\usepackage{lmodern}\fi
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage[table]{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{gris}{HTML}{555555}
+\definecolor{acento}{HTML}{B03A48}
+\definecolor{fondotabla}{HTML}{F2F2F2}
+
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parskip}{4pt}
+
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,frame=single,
+        framerule=0.4pt,rulecolor=\color{gris},breaklines=true,
+        literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1 {ñ}{{\~n}}1}
+
+\newcommand{\autor}{Alejandro Parra}
+\newcommand{\codigo}[1]{\texttt{#1}}
+\newcommand{\mejor}[1]{\textbf{#1}}
+
+\hypersetup{pdftitle={Detección de manzanas con visión por computador clásica},
+            pdfauthor={\autor}}
+
+\begin{document}
+
+% ---------------------------------------------------------------------------
+\begin{titlepage}
+  \centering
+  \vspace*{2cm}
+  {\large Universidad de Alicante\par}
+  \vspace{0.3cm}
+  {\large Visión por Computador I · Curso 2026/2027\par}
+  \vspace{3cm}
+  {\Huge\bfseries Detección de manzanas\\[0.3cm] con visión por computador clásica\par}
+  \vspace{1cm}
+  {\Large Memoria descriptiva del proyecto final\par}
+  \vfill
+  {\large \autor\par}
+  \vspace{0.3cm}
+  {\large Diciembre de 2026\par}
+  \vspace{2cm}
+\end{titlepage}
+
+\setcounter{tocdepth}{1}
+\tableofcontents
+\newpage
+
+% ===========================================================================
+\section{Introducción}
+
+El objetivo del proyecto es construir un sistema de visión que, a partir de la foto de un manzano
+tomada por un robot de recolección, identifique las manzanas \textbf{del árbol situado frente al
+robot}. La salida es una máscara binaria del mismo tamaño que la imagen. Las manzanas de los árboles
+del fondo y las caídas en el suelo no cuentan: las máscaras de referencia no las incluyen, así que
+el sistema tiene que aprender a descartarlas.
+
+El enunciado impone una restricción fuerte: \textbf{solo se pueden usar técnicas tradicionales de
+visión por computador estudiadas en la asignatura}. En consecuencia:
+
+\begin{itemize}
+  \item No hay redes neuronales. Todo el sistema se construye con técnicas de los temas 2 a 7
+        (color, filtrado, morfología, segmentación, descriptores y clasificadores clásicos).
+  \item Los clasificadores son los del módulo de aprendizaje automático de OpenCV (\codigo{cv2.ml})
+        o están programados a mano con NumPy. El código no usa scikit-learn.
+  \item Optuna se usa solo como herramienta de búsqueda de hiperparámetros, y FiftyOne solo para
+        visualizar resultados; ninguno de los dos forma parte del sistema de detección.
+\end{itemize}
+
+Todo el código está en un único notebook, \codigo{proyecto\_manzanas.ipynb}, que se ejecuta de
+principio a fin y guarda modelos, resultados y figuras en \codigo{resultados/}. Todas las cifras de
+esta memoria salen de esa ejecución.
+
+\paragraph{Resumen del sistema.} El sistema final tiene dos etapas. La \emph{Etapa A} clasifica cada
+píxel con un Random Forest sobre 38 características de color, contexto y textura, y produce un mapa
+de probabilidad de manzana. La \emph{Etapa B} extrae regiones candidatas de ese mapa, separa las
+manzanas pegadas con Watershed, describe cada región con 304 descriptores y decide con un segundo
+Random Forest cuáles son manzanas del árbol de delante. En validación cruzada sobre el conjunto
+inicial alcanza un \textbf{F1 por píxel de 0,772}; en el test del profesor, \textbf{0,735} en las
+imágenes de una plantación parecida a la de entrenamiento y prácticamente 0 en las de una plantación
+nueva con manzanas rojo oscuro a contraluz (sección~\ref{sec:test}).
+
+% ===========================================================================
+\section{Datos y protocolo de evaluación}
+\label{sec:datos}
+
+\subsection{Conjuntos de datos}
+
+Se trabaja con dos conjuntos que \textbf{no se mezclan en ningún momento}:
+
+\begin{itemize}
+  \item \textbf{Conjunto inicial} (\codigo{dataset\_manzanas/}, 100 imágenes, \codigo{img\_000} a
+        \codigo{img\_099}). Con él se hace todo el desarrollo: análisis, experimentos, búsqueda de
+        hiperparámetros y entrenamiento de los modelos finales.
+  \item \textbf{Test del profesor} (\codigo{dataset\_test/}, 30 imágenes, \codigo{img\_150} a
+        \codigo{img\_179}). Se usa una sola vez, al final, para medir el sistema ya terminado. No se
+        entrena con él ni se ajusta nada mirando sus resultados. El notebook comprueba con un
+        \codigo{assert} que ninguna imagen está en los dos conjuntos.
+\end{itemize}
+
+Todas las imágenes son de $1280\times720$ píxeles (vertical) y cada una tiene su máscara binaria de
+referencia.
+
+El conjunto inicial contiene dos escenarios bien distintos (figura~\ref{fig:contactos}):
+
+\begin{itemize}
+  \item \textbf{Escenario A} (imágenes 0--65): árboles adultos, muy densos, con manzanas amarillas.
+        Tiene 5280 manzanas anotadas, con un área mediana de 490 píxeles.
+  \item \textbf{Escenario B} (imágenes 66--99): árboles jóvenes con manzanas rojas. Al fondo hay
+        árboles con manzanas amarillas que \textbf{no} están anotadas. Tiene 487 manzanas anotadas,
+        con un área mediana de 436 píxeles.
+\end{itemize}
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[height=0.88\textheight]{figuras/01_hoja_contactos.jpg}
+  \caption{Las 100 imágenes del conjunto inicial con el contorno de la máscara de referencia
+  (magenta). El cambio de escenario se produce en la imagen 66.}
+  \label{fig:contactos}
+\end{figure}
+
+\subsection{Particiones: bloques y \emph{k-fold}}
+
+Las 100 imágenes iniciales son fotogramas consecutivos de un recorrido por la plantación, así que
+las vecinas son casi idénticas. Una partición aleatoria pondría casi duplicados a los dos lados y
+daría resultados inflados. Por eso todo se reparte por \textbf{bloques de 10 imágenes seguidas}
+(bloque $= \lfloor i/10 \rfloor$):
+
+\begin{itemize}
+  \item \textbf{K-fold por bloques ($k=10$).} Es el protocolo con el que se eligen los
+        hiperparámetros del sistema final. Cada bloque se evalúa con un modelo entrenado con los
+        otros nueve. Con la mejor combinación se entrenan los modelos finales con las 100 imágenes.
+  \item \textbf{Partición fija para los experimentos exploratorios} (experimentos 1 y 2): 80
+        imágenes de entrenamiento (0--29 y 40--89) y 20 de validación (30--39 y 90--99), una parte de
+        cada escenario.
+\end{itemize}
+
+\subsection{Métricas}
+
+Se usan dos niveles de evaluación (Tema 5):
+
+\begin{itemize}
+  \item \textbf{Por píxel:} matriz de confusión, precisión, \emph{recall}, especificidad, F1
+        (equivalente al coeficiente de Dice) e IoU (índice de Jaccard). Se calculan de dos formas:
+        \emph{global}, sumando las matrices de confusión de todas las imágenes, y \emph{media por
+        imagen}, promediando el F1 de cada imagen.
+  \item \textbf{Por objeto:} cada manzana es una componente conexa de la máscara. Una manzana de
+        referencia cuenta como detectada si la predicción cubre al menos el 50\,\% de sus píxeles, y
+        una región predicha es un falso positivo si menos del 50\,\% de sus píxeles cae sobre
+        manzana real.
+\end{itemize}
+
+La \textbf{exactitud no se usa para comparar métodos}: la manzana ocupa en torno al 4\,\% de los
+píxeles, así que cualquier método supera el 0,97 aunque no detecte nada. Por eso las decisiones se
+toman con F1 e IoU.
+
+% ===========================================================================
+\section{Análisis exploratorio}
+\label{sec:eda}
+
+Antes de diseñar nada se estudió cómo se distinguen las manzanas del fondo en cada escenario.
+
+\paragraph{Índice cromático Cr\,$-$\,Cb.} En el espacio YCrCb (Tema 2), las manzanas amarillas tienen
+Cb muy bajo y las rojas Cr muy alto, mientras que hojas, hierba y cielo tienen Cr cercano a 125 y Cb
+entre 100 y 110. La diferencia Cr\,$-$\,Cb separa bien las dos clases en los dos escenarios
+(figura~\ref{fig:crcb}), aunque con solape: hay manzanas poco maduras de color verdoso y zonas del
+fondo con tonos cálidos.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figuras/02_histograma_crcb.png}
+  \caption{Distribución del índice Cr\,$-$\,Cb en píxeles de manzana y de fondo, por escenario.}
+  \label{fig:crcb}
+\end{figure}
+
+\paragraph{Separabilidad de cada canal.} Para medir lo útil que es cada canal se calculó el
+\textbf{F1 máximo} que se obtiene segmentando con un único umbral sobre él, probando todos los
+umbrales y los dos sentidos (figura~\ref{fig:separabilidad}). Es decir, lo bien que funcionaría una
+umbralización simple con ese canal. Ningún canal pasa de 0,68, y el mejor canal cambia de un
+escenario a otro: b* y Cb funcionan para las manzanas amarillas y casi nada para las rojas, y con a*
+ocurre lo contrario. Cr\,$-$\,Cb es el único que funciona razonablemente en los dos. Conclusión:
+\textbf{un solo canal y un solo umbral no bastan}; hace falta combinar varios canales con un
+clasificador.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\textwidth]{figuras/04_separabilidad.png}
+  \caption{F1 máximo con un único umbral para cada canal de color, por escenario.}
+  \label{fig:separabilidad}
+\end{figure}
+
+\paragraph{Posición y tamaño.} Las manzanas se concentran en la mitad superior de la imagen y casi
+no aparecen en la franja inferior, que corresponde al suelo (figura~\ref{fig:espacial}). Las áreas
+van de unas decenas a varios miles de píxeles, con la mayoría entre 100 y 2000. Esto justifica usar
+la posición vertical como característica y filtrar regiones demasiado pequeñas.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{figuras/03_espacial_y_areas.png}
+  \caption{Izquierda: frecuencia de manzana en cada posición de la imagen (100 imágenes).
+  Derecha: histograma de áreas de las manzanas anotadas, en escala logarítmica.}
+  \label{fig:espacial}
+\end{figure}
+
+% ===========================================================================
+\section{Arquitectura del sistema}
+
+La figura~\ref{fig:pipeline} resume el sistema final. Todo el procesado por píxel se hace a media
+resolución ($640\times360$) por eficiencia, con escalado por interpolación por área (Tema 3); el
+mapa de probabilidad se vuelve a escalar a la resolución original antes de la Etapa B y de evaluar.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    caja/.style={draw, rounded corners=2pt, align=center, font=\small,
+                 minimum height=1.0cm, text width=3.1cm, fill=white},
+    etapa/.style={draw=gris, dashed, rounded corners=4pt, inner sep=6pt},
+    flecha/.style={-{Stealth[length=2.5mm]}, thick},
+    node distance=0.55cm and 0.6cm]
+
+  \node[caja] (img) {Imagen\\ $1280\times720$};
+  \node[caja, below=1.1cm of img] (pre) {Media resolución\\ + suavizado Gaussiano};
+  \node[caja, below=of pre] (ct) {Máscara de\\ cielo y tierra (HSV)};
+  \node[caja, below=of ct] (pg) {Probabilidad por\\ gradiente (Lab + Sobel)};
+
+  \node[caja, right=1.3cm of pre] (car) {38 características\\ por píxel};
+  \node[caja, below=of car] (rf1) {Random Forest\\ de píxeles};
+  \node[caja, below=of rf1] (prob) {Mapa de\\ probabilidad};
+
+  \node[caja, right=1.3cm of car] (cand) {Umbral + morfología\\ + Watershed};
+  \node[caja, below=of cand] (desc) {304 descriptores\\ por región};
+  \node[caja, below=of desc] (rf2) {Random Forest\\ de regiones};
+  \node[caja, below=of rf2, fill=acento!12] (out) {Máscara final};
+
+  \node[etapa, fit=(pre)(pg), label={[font=\small\bfseries]below:Preprocesado}] {};
+  \node[etapa, fit=(car)(prob), label={[font=\small\bfseries]below:Etapa A (píxel)}] {};
+  \node[etapa, fit=(cand)(out), label={[font=\small\bfseries]below:Etapa B (región)}] {};
+
+  \draw[flecha] (img) -- (pre);
+  \draw[flecha] (pre) -- (ct);
+  \draw[flecha] (ct) -- (pg);
+  \draw[flecha] (pg.east) -- ++(0.55,0) |- (car.west);
+  \draw[flecha] (car) -- (rf1);
+  \draw[flecha] (rf1) -- (prob);
+  \draw[flecha] (prob.east) -- ++(0.55,0) |- (cand.west);
+  \draw[flecha] (cand) -- (desc);
+  \draw[flecha] (desc) -- (rf2);
+  \draw[flecha] (rf2) -- (out);
+\end{tikzpicture}
+\caption{Esquema del sistema final. Los píxeles de cielo y tierra reciben probabilidad 0 en la
+Etapa A.}
+\label{fig:pipeline}
+\end{figure}
+
+% ===========================================================================
+\section{Preprocesado}
+
+\subsection{Suavizado}
+
+Todas las operaciones de color se hacen sobre la imagen suavizada con un filtro Gaussiano de
+$5\times5$ (Tema 3), para reducir el ruido del sensor y la textura fina de la piel y las hojas.
+
+\subsection{Máscara de cielo y tierra}
+
+El cielo y la tierra no pueden contener manzanas del árbol de delante, así que se eliminan por color
+para dejar solo hojas y manzanas. Se trabaja en HSV (Tema 2), donde el tono (H) está separado de la
+saturación (S) y el brillo (V):
+
+\begin{itemize}
+  \item \textbf{Cielo:} tono azul ($90 \le H \le 130$) o saturación muy baja ($S < s_{\text{cielo}}$),
+        y además brillo alto ($V > v_{\text{cielo}}$). Cubre el cielo azul y el cielo nublado blanco.
+  \item \textbf{Tierra:} saturación baja ($S < s_{\text{tierra}}$), brillo bajo
+        ($V < v_{\text{tierra}}$) y tono no verde (fuera de $35 \le H \le 85$). Así se quitan
+        marrones y grises oscuros y se conserva la hierba.
+\end{itemize}
+
+Cada máscara se limpia con una apertura morfológica con elemento elíptico de $5\times5$ para no dejar
+puntos sueltos. Los cuatro umbrales se ajustaron con \textbf{Optuna} (40 pruebas, muestreador TPE)
+sobre las 80 imágenes de entrenamiento: se maximiza el porcentaje de fondo eliminado con la condición
+de no perder más del 0,5\,\% de los píxeles de manzana (lo que se pase de ese límite penaliza el
+objetivo).
+
+\begin{table}[H]
+\centering
+\caption{Umbrales elegidos para la máscara de cielo y tierra y efecto en entrenamiento.}
+\begin{tabular}{cccc|cc}
+\toprule
+$s_{\text{cielo}}$ & $v_{\text{cielo}}$ & $s_{\text{tierra}}$ & $v_{\text{tierra}}$ &
+Fondo eliminado & Manzana perdida \\
+\midrule
+50 & 122 & 75 & 97 & 13,5\,\% & 0,46\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\textwidth]{figuras/05_mascara_cielo_tierra.jpg}
+  \caption{Máscara de cielo (azul) y tierra (marrón) en tres imágenes del conjunto inicial.}
+  \label{fig:cielotierra}
+\end{figure}
+
+\subsection{Probabilidad por gradiente: hoja frente a manzana}
+
+Dentro de lo que queda (hojas y manzanas) se calcula una primera estimación de la probabilidad de
+manzana combinando dos pistas:
+
+\begin{itemize}
+  \item \textbf{Degradado de color.} En Lab se calcula el color medio de la hoja
+        ($\mu_h$) y el de la manzana ($\mu_m$), y cada píxel se proyecta sobre la recta que los une:
+        \[
+          t(x) = \frac{(x - \mu_h)\cdot(\mu_m - \mu_h)}{\lVert \mu_m - \mu_h \rVert^2}
+        \]
+        Así, $t=0$ es el color típico de hoja (verde oscuro) y $t=1$ el color típico de manzana. Los
+        colores medios aprendidos son $\mu_h = (105{,}0;\ 113{,}5;\ 158{,}9)$ y
+        $\mu_m = (176{,}6;\ 115{,}8;\ 184{,}9)$ en la escala de OpenCV: la manzana es sobre todo más
+        clara y más amarilla que la hoja.
+  \item \textbf{Gradiente de intensidad.} Magnitud del gradiente de Sobel (Tema 4) de la luminancia
+        L, promediada con un Gaussiano de $\sigma=2$. Las hojas tienen muchos bordes y la piel de la
+        manzana es lisa.
+\end{itemize}
+
+Cada pista se convierte en probabilidad con dos histogramas de 64 intervalos aprendidos en
+entrenamiento, uno de manzana y otro de hoja (con suavizado de Laplace, sumando 1 a cada intervalo).
+Para un valor $v$, la probabilidad es $P = h_m(v) / (h_m(v) + h_h(v))$, con las dos clases con el
+mismo peso. Las dos probabilidades se combinan suponiendo que las pistas son independientes:
+\[
+  P_g = \frac{P_c\,P_t}{P_c\,P_t + (1-P_c)(1-P_t)}
+\]
+Las tres probabilidades ($P_c$, $P_t$ y $P_g$) pasan a ser características de cada píxel en la
+Etapa A.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figuras/06_histogramas_gradiente.png}
+  \caption{Histogramas aprendidos para el degradado de color (izquierda) y la magnitud del gradiente
+  (derecha).}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figuras/07_probabilidad_gradiente.jpg}
+  \caption{Imágenes 35 (escenario A) y 92 (escenario B) sin cielo ni tierra, y sus mapas de
+  probabilidad por color, por textura y combinada.}
+\end{figure}
+
+% ===========================================================================
+\section{Características por píxel}
+
+Cada píxel se describe con 38 características agrupadas en cinco bloques
+(tabla~\ref{tab:caracteristicas}). Las de contexto y textura aportan información del entorno del
+píxel, que el color por sí solo no tiene.
+
+\begin{table}[H]
+\centering
+\caption{Las 38 características por píxel.}
+\label{tab:caracteristicas}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.6cm} c X}
+\toprule
+Grupo & N.º & Descripción \\
+\midrule
+Color & 13 & R, G, B; tono H codificado como $(\cos, \sin)$ porque es circular; S, V; L, a*, b*;
+Cr, Cb y Cr\,$-$\,Cb. Todo tras suavizado Gaussiano. \\
+Contexto local & 16 & Para L, a*, b* y Cr\,$-$\,Cb, media Gaussiana a dos escalas ($\sigma = 4$ y
+$12$) y diferencia píxel\,$-$\,entorno (diferencia de Gaussianas). \\
+Forma y textura & 5 & Laplaciana de la Gaussiana (LoG) de la luminancia a $\sigma = 3$ y $6$,
+normalizada por $\sigma^2$ (las manzanas son \emph{blobs} claros y redondeados); magnitud del
+gradiente de Sobel; desviación típica local en $7\times7$; LoG de Cr\,$-$\,Cb. \\
+Probabilidad por gradiente & 3 & $P_c$, $P_t$ y $P_g$ (sección anterior). \\
+Posición & 1 & Coordenada vertical normalizada (las manzanas del suelo están abajo). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ===========================================================================
+\section{Postprocesado de máscaras}
+
+Las mismas operaciones de postprocesado se usan en todos los métodos (Temas 3, 4 y 5):
+
+\begin{itemize}
+  \item \textbf{Morfología:} apertura para eliminar ruido y cierre para unir fragmentos, con elemento
+        estructurante circular de radio configurable.
+  \item \textbf{Relleno de huecos:} inundación (\emph{flood fill}) del fondo desde el borde de la
+        imagen; lo que no se alcanza es un hueco y se rellena.
+  \item \textbf{Filtrado por área:} se eliminan las componentes conexas más pequeñas que un área
+        mínima.
+  \item \textbf{Separación de manzanas pegadas con Watershed:} sobre la máscara se calcula la
+        transformada de distancia; los marcadores son los núcleos de cada manzana (zonas donde la
+        distancia es al menos la mitad de su máximo local, calculado con una dilatación de la propia
+        distancia) y el Watershed se aplica sobre la imagen en color. Se añadieron dos correcciones
+        para que el Watershed solo \emph{divida} la máscara y nunca le quite píxeles: los objetos sin
+        ningún núcleo (manzanas pequeñas) se conservan como región propia, y los píxeles de línea
+        divisoria se asignan a la región más cercana.
+\end{itemize}
+
+% ===========================================================================
+\section{Experimento 1: líneas base por umbralización y clustering}
+
+Para tener una referencia se compararon cuatro métodos de segmentación sin aprendizaje (Tema 5),
+todos sobre el índice Cr\,$-$\,Cb salvo el último:
+
+\begin{enumerate}
+  \item \textbf{Otsu} por imagen (umbral global automático).
+  \item \textbf{Umbral fijo} aprendido en entrenamiento: el que maximiza el F1 en las 80 imágenes de
+        entrenamiento. Sale 190 en la escala desplazada (Cr\,$-$\,Cb\,$+\,128$), con F1 0,664 en
+        entrenamiento.
+  \item \textbf{Umbralización adaptativa} por media local (bloque de 51 píxeles).
+  \item \textbf{K-means} ($k=3$) sobre los canales a* y b* de Lab, eligiendo como manzana el cluster
+        más rojo y amarillo.
+\end{enumerate}
+
+Cada método se evaluó sin y con postprocesado morfológico. La morfología se eligió con una rejilla
+pequeña en validación (apertura 0, cierre de radio 4, área mínima 150).
+
+\begin{table}[H]
+\centering
+\caption{Experimento 1. Resultados en las 20 imágenes de validación (métricas por píxel globales y
+por objeto).}
+\label{tab:exp1}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lccccc|cc}
+\toprule
+Método & Precisión & Recall & F1 & IoU & F1 medio & Recall obj. & Prec. obj. \\
+\midrule
+Otsu                     & 0,071 & 0,886 & 0,131 & 0,070 & 0,148 & 0,976 & 0,027 \\
+Otsu + morfología        & 0,061 & 0,931 & 0,114 & 0,060 & 0,134 & 0,977 & 0,096 \\
+Umbral fijo              & 0,664 & 0,489 & 0,563 & 0,392 & 0,456 & 0,494 & 0,336 \\
+\rowcolor{fondotabla}
+Umbral fijo + morfología & 0,748 & 0,503 & \mejor{0,601} & \mejor{0,430} & \mejor{0,512} & 0,489 & 0,724 \\
+Adaptativo               & 0,256 & 0,640 & 0,366 & 0,224 & 0,282 & 0,879 & 0,064 \\
+Adaptativo + morfología  & 0,319 & 0,693 & 0,437 & 0,280 & 0,328 & 0,894 & 0,196 \\
+K-means (a*, b*)         & 0,076 & 0,718 & 0,137 & 0,073 & 0,165 & 0,847 & 0,041 \\
+K-means + morfología     & 0,069 & 0,803 & 0,126 & 0,067 & 0,163 & 0,874 & 0,155 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Otsu y K-means fallan por la misma razón: buscan dividir la imagen en grupos de tamaño parecido, y
+la manzana es solo el 4\,\% de los píxeles, así que acaban separando dos tipos de fondo. El umbral
+fijo aprendido es claramente el mejor (F1 0,601 con morfología) y se queda como línea base. Su
+\emph{recall} de 0,50 confirma lo visto en el análisis: con un solo canal se pierde la mitad de la
+manzana.
+
+% ===========================================================================
+\section{Etapa A: clasificación de píxeles}
+
+\subsection{Modelos comparados}
+
+Se entrena un clasificador sobre las 38 características por píxel. El resultado es un mapa de
+probabilidad de manzana; los píxeles de cielo y tierra tienen probabilidad 0. Se probaron seis
+modelos del Tema 7, todos sin scikit-learn (tabla~\ref{tab:modelos}).
+
+\begin{table}[H]
+\centering
+\caption{Los seis clasificadores de píxeles comparados.}
+\label{tab:modelos}
+\small
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+Modelo & Implementación & Cómo da la probabilidad \\
+\midrule
+Ensemble de histogramas & NumPy, a mano & Un histograma de 32 intervalos por característica y clase;
+cada uno aporta una evidencia $\log(f_{\text{manzana}}/f_{\text{hoja}})$; se promedian y se pasan por
+una sigmoide. \\
+KNN ($k=15$) & \codigo{cv2.ml.KNearest} & Fracción de los 15 vecinos que son manzana. \\
+SVM lineal ($C=0{,}01$) & \codigo{cv2.ml.SVM} & Distancia al hiperplano pasada por una sigmoide. \\
+SVM RBF ($C=1$) & \codigo{cv2.ml.SVM} & Igual, con kernel de base radial. \\
+Árbol de decisión & \codigo{cv2.ml.DTrees} & Fracción de manzana en la hoja del árbol a la que
+llega el píxel (profundidad 12). \\
+Random Forest & \codigo{cv2.ml.RTrees} & Fracción de árboles que votan manzana. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+KNN y SVM trabajan con distancias, así que antes se \textbf{estandarizan} las características (media
+0 y desviación 1, calculadas en entrenamiento). OpenCV no fija qué clase queda en el lado positivo del
+hiperplano de la SVM, así que se comprueba tras entrenar y se corrige el signo.
+
+\paragraph{Muestreo y desequilibrio de clases.} Para entrenar se muestrean, fuera del cielo y la
+tierra, hasta 600 píxeles de manzana y 1200 de hoja por imagen. Hay más negativos que positivos, pero
+no en la proporción real (en torno a 1:20), para que el clasificador no ignore la clase minoritaria.
+El umbral de decisión se ajusta después, así que este cambio de proporción no sesga el resultado
+final.
+
+\subsection{Experimento 2a: comparación de los seis modelos}
+
+Los seis modelos se entrenaron con las mismas 40\,000 muestras de entrenamiento y se evaluaron sobre
+5000 píxeles al azar de cada imagen de validación, en la proporción real de clases. Para cada uno se
+tomó el F1 con su mejor umbral y se midieron los tiempos.
+
+\begin{table}[H]
+\centering
+\caption{Experimento 2a. Seis modelos con las 38 características (validación, 20 imágenes).}
+\label{tab:exp2a}
+\small
+\begin{tabular}{lcccc}
+\toprule
+Modelo & F1 & Umbral & Entrenamiento (s) & Predicción ($\mu$s/píxel) \\
+\midrule
+Ensemble de histogramas & 0,633 & 0,70 & 0,05 & 0,70 \\
+KNN                     & 0,692 & 0,70 & 0,00 & 46,07 \\
+SVM lineal              & 0,640 & 0,60 & 1,76 & 0,08 \\
+\rowcolor{fondotabla}
+SVM RBF                 & \mejor{0,711} & 0,65 & 1,72 & 5,33 \\
+Árbol de decisión       & 0,616 & 0,80 & 0,70 & 0,09 \\
+Random Forest           & 0,685 & 0,65 & 12,64 & 16,59 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figuras/09_mapas_seis_modelos.jpg}
+  \caption{Mapas de probabilidad de los seis modelos sobre la imagen 35 (validación).}
+  \label{fig:mapas6}
+\end{figure}
+
+Los modelos no lineales (SVM RBF, KNN y Random Forest) superan a los lineales o más simples. KNN
+queda descartado para el sistema final por lento: guarda todas las muestras y tarda unos
+46\,$\mu$s por píxel, más de 10 segundos por imagen a media resolución. La SVM RBF y el Random Forest
+pasan a la búsqueda con Optuna.
+
+\subsection{Experimento 2b: ablación de características}
+
+Para medir qué aporta cada grupo de características se entrenó un Random Forest añadiendo grupos uno
+a uno, evaluado sobre las imágenes completas de validación (umbral 0,5 y morfología).
+
+\begin{table}[H]
+\centering
+\caption{Experimento 2b. Ablación de características con Random Forest (validación, imágenes
+completas).}
+\label{tab:ablacion}
+\small
+\begin{tabular}{lccccc}
+\toprule
+Características & Precisión & Recall & F1 & IoU & F1 medio \\
+\midrule
+Color                          & 0,607 & 0,719 & 0,658 & 0,490 & 0,498 \\
++ contexto                     & 0,615 & 0,772 & 0,685 & 0,521 & 0,517 \\
++ textura                      & 0,625 & 0,798 & 0,701 & 0,539 & 0,530 \\
++ probabilidad por gradiente   & 0,622 & 0,801 & 0,700 & 0,538 & 0,529 \\
+\rowcolor{fondotabla}
++ posición vertical (todas)    & 0,630 & 0,800 & \mejor{0,705} & \mejor{0,544} & \mejor{0,537} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El contexto (+2,7 puntos de F1) y la textura (+1,6) son los grupos que más aportan sobre el color.
+La probabilidad por gradiente \textbf{no mejora} al Random Forest: es una combinación de color y
+gradiente que el bosque ya puede construir por sí mismo a partir de las demás características. Se
+mantiene porque no empeora y sirve como capa interpretable del preprocesado. Las características más
+importantes del modelo final son todas variantes de Cr\,$-$\,Cb (media local, valor del píxel y
+diferencia con el entorno), seguidas de la posición vertical.
+
+\subsection{Ajuste con Optuna y \emph{k-fold} por bloques}
+
+El modelo y sus hiperparámetros se eligieron con \textbf{Optuna} (muestreador TPE con semilla fija),
+evaluando cada combinación con \textbf{k-fold por bloques ($k=10$)} sobre las 100 imágenes del
+conjunto inicial:
+
+\begin{itemize}
+  \item Para cada combinación se entrenan 10 modelos, cada uno sin un bloque, y cada uno se evalúa
+        sobre el bloque que no ha visto. La puntuación es la media de los 10 F1.
+  \item La evaluación usa 10\,000 píxeles al azar de cada imagen del bloque, en su proporción real
+        (los de cielo y tierra con probabilidad 0), y el F1 con el mejor umbral. El umbral definitivo
+        se fija después, en la Etapa B.
+  \item Optuna elige también qué modelo usar. Espacio de búsqueda: para el Random Forest, número de
+        árboles (30--150), profundidad (8--22), mínimo de muestras para dividir (2--50) y fracción de
+        características por división (0,1--0,5); para la SVM RBF, $C$ (0,1--10) y $\gamma$ relativo
+        a $1/n_{\text{caract}}$ (0,3--3), entrenando con una submuestra de 40\,000 porque el coste de
+        la SVM crece entre $n^2$ y $n^3$.
+\end{itemize}
+
+En 30 pruebas (22 de Random Forest y 8 de SVM RBF, unas 2 h 36 min) ganó el \textbf{Random Forest}
+con F1 medio 0,728, frente a 0,719 de la mejor SVM RBF (figura~\ref{fig:optunaA}). La configuración
+elegida es: \textbf{150 árboles, profundidad 22, mínimo 2 muestras por nodo y el 50\,\% de las
+características en cada división}. Con más datos (100 imágenes en vez de 80) y una búsqueda de
+hiperparámetros, el Random Forest supera a la SVM RBF, al contrario que en el experimento 2a con los
+valores por defecto.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\textwidth]{figuras/06_optuna_etapa_A.png}
+  \caption{Búsqueda con Optuna de la Etapa A. Cada punto es una combinación evaluada con k-fold
+  ($k=10$); gris, Random Forest; rojo, SVM RBF.}
+  \label{fig:optunaA}
+\end{figure}
+
+\paragraph{Mapas \emph{out-of-fold}.} Con la configuración elegida se generan los mapas de
+probabilidad que usa la Etapa B:
+
+\begin{itemize}
+  \item \textbf{Conjunto inicial:} cada bloque lo predice el modelo entrenado con los otros nueve.
+        Así los mapas tienen errores realistas y la Etapa B aprende a corregirlos, en vez de aprender
+        de mapas casi perfectos que el modelo ya había visto.
+  \item \textbf{Test:} lo predice el modelo final, entrenado con las 100 imágenes del conjunto
+        inicial.
+\end{itemize}
+
+% ===========================================================================
+\section{Etapa B: clasificación de regiones}
+
+La Etapa A decide píxel a píxel y no sabe nada de la forma ni del contexto de la manzana completa.
+Por eso confunde, sobre todo, las manzanas amarillas de los árboles del fondo en el escenario B, que
+tienen el mismo color que una manzana pero no cuentan. La Etapa B trabaja con regiones completas.
+
+\subsection{Regiones candidatas}
+
+Sobre el mapa de probabilidad se aplica un umbral, la morfología de la sección anterior y el
+Watershed para separar manzanas pegadas. Cada región resultante es una candidata.
+
+\subsection{Descriptores de región}
+
+Cada candidata se describe con 304 descriptores (Temas 4, 6 y 7):
+
+\begin{itemize}
+  \item \textbf{Geometría (6)} a partir del contorno y los momentos (Tema 6): logaritmo del área,
+        circularidad $4\pi A / P^2$, excentricidad (a partir de los autovalores de los momentos
+        centrales de segundo orden), extensión (área entre área de la caja envolvente) y momentos de
+        Hu 1 y 2 en escala logarítmica.
+  \item \textbf{Color (25):} media y desviación típica de H (como coseno y seno), S, V, L, a*, b*, Cr,
+        Cb y Cr\,$-$\,Cb dentro de la región, y contraste de L, a*, b*, Cr\,$-$\,Cb y S con un anillo
+        de 4 píxeles alrededor.
+  \item \textbf{Textura (257):} histograma normalizado del LBP básico dentro de la región (256
+        códigos) y nitidez, como logaritmo de la varianza de la Laplaciana (Tema 4). Las manzanas de
+        los árboles de detrás salen más borrosas.
+  \item \textbf{Probabilidad de la Etapa A (2):} media y máximo dentro de la región.
+  \item \textbf{Posición (2):} centro de la región normalizado.
+  \item \textbf{Contexto de la imagen (12):} para el área, a*, b*, Cr\,$-$\,Cb y la nitidez, el valor
+        de la región relativo a la mediana de las candidatas de su imagen y la propia mediana; además,
+        el número de candidatas y la proporción de candidatas rojizas ($a^* > 135$). Estos
+        descriptores recogen una idea del análisis exploratorio: las manzanas del fondo son más
+        pequeñas que las del árbol de delante, y si el árbol de delante tiene manzanas rojas, las
+        amarillas son del fondo.
+\end{itemize}
+
+\paragraph{LBP básico.} Se programó a mano siguiendo los apuntes: cada píxel se compara con sus 8
+vecinos en el orden superior izquierdo, superior central, superior derecho, central izquierdo,
+central derecho, inferior izquierdo, inferior central e inferior derecho. Cada vecino mayor o igual
+que el centro aporta un 1, y los 8 bits forman un código de 0 a 255.
+
+\paragraph{Etiquetado y clasificador.} Una candidata se etiqueta como manzana si al menos el 50\,\%
+de sus píxeles cae sobre manzana real. Con estas etiquetas se entrena un Random Forest de regiones
+(\codigo{cv2.ml.RTrees}). La máscara final es la unión de las regiones aceptadas; opcionalmente, su
+contorno se refina quedándose con los píxeles cuya probabilidad supera un segundo umbral y
+rellenando huecos.
+
+\subsection{Experimento 3: ajuste con Optuna y \emph{k-fold}}
+
+Todo se evalúa con el mismo k-fold por bloques sobre las 100 imágenes: cada bloque lo clasifica un
+Random Forest de regiones entrenado con los otros nueve, a partir de los mapas \emph{out-of-fold}. El
+criterio es \textbf{F1 global + F1 medio por imagen}. El F1 global lo dominan las imágenes del
+escenario A, que tienen muchas más manzanas; el F1 medio por imagen da el mismo peso a las del
+escenario B.
+
+Se compararon dos versiones:
+
+\begin{enumerate}
+  \item \textbf{Solo Etapa A} (referencia): Optuna busca el umbral sobre el mapa de probabilidad y la
+        morfología (30 pruebas). Resultado: umbral 0,75, sin apertura ni cierre y área mínima 180.
+  \item \textbf{Etapa A + B}: Optuna busca a la vez (40 pruebas, unos 30 minutos) los parámetros de
+        las candidatas, del Random Forest de regiones y los umbrales de aceptación y refinado
+        (tabla~\ref{tab:paramsB}).
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\caption{Parámetros de la Etapa B elegidos por Optuna.}
+\label{tab:paramsB}
+\small
+\begin{tabular}{lll}
+\toprule
+Grupo & Parámetro & Valor \\
+\midrule
+\multirow{4}{*}{Candidatas} & Umbral de probabilidad & 0,70 \\
+ & Radio de apertura & 2 \\
+ & Radio de cierre & 0 \\
+ & Área mínima & 80 píxeles \\
+\midrule
+\multirow{5}{*}{Random Forest de regiones} & Número de árboles & 200 \\
+ & Profundidad máxima & 26 \\
+ & Mínimo de muestras por nodo & 5 \\
+ & Fracción de descriptores por división & 0,16 \\
+ & Cada imagen pesa lo mismo al entrenar & Sí \\
+\midrule
+\multirow{2}{*}{Decisión} & Umbral para aceptar una región & 0,45 \\
+ & Umbral de refinado del contorno & 0,6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\textwidth]{figuras/07_optuna_etapa_B.png}
+  \caption{Búsqueda con Optuna de la Etapa B (criterio F1 + F1 medio por imagen).}
+\end{figure}
+
+Con los parámetros elegidos se midió qué aporta cada pieza (ablación, mismo k-fold):
+
+\begin{table}[H]
+\centering
+\caption{Experimento 3. Resultados en k-fold por bloques ($k=10$) sobre las 100 imágenes del
+conjunto inicial.}
+\label{tab:exp3}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lcccccc}
+\toprule
+Versión & Precisión & Recall & F1 & IoU & F1 medio & Prec. obj. \\
+\midrule
+Solo Etapa A (umbral + morfología)       & --    & --    & 0,749 & --    & 0,702 & -- \\
+A + B, aceptando todas las candidatas   & 0,751 & 0,754 & 0,753 & 0,604 & 0,682 & 0,745 \\
+A + B, con clasificador, sin refinado   & 0,794 & 0,751 & 0,772 & 0,628 & 0,766 & 0,885 \\
+\rowcolor{fondotabla}
+A + B, con clasificador y refinado      & 0,794 & 0,751 & \mejor{0,772} & \mejor{0,628} & \mejor{0,766} & \mejor{0,885} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Conclusiones del experimento:
+
+\begin{itemize}
+  \item \textbf{El clasificador de regiones es lo que aporta.} Sin él, la Etapa B apenas cambia nada
+        respecto a la Etapa A sola. Con él, la precisión por píxel sube de 0,751 a 0,794 sin perder
+        \emph{recall}, y la precisión por objeto de 0,745 a 0,885: descarta sobre todo regiones que
+        no son manzanas del árbol de delante.
+  \item \textbf{El F1 medio por imagen es donde más se nota} (de 0,702 con solo la Etapa A a
+        0,766), porque las imágenes del escenario B, con manzanas del fondo, son las que más mejoran.
+  \item \textbf{El refinado del contorno no cambia nada} con estos parámetros: las candidatas ya
+        salen de un umbral de 0,70, así que casi todos sus píxeles superan el umbral de refinado de
+        0,6. Se deja en el sistema porque es lo que eligió Optuna, pero en la práctica es inactivo.
+\end{itemize}
+
+Las importancias del Random Forest de regiones están muy repartidas (la mayor es 0,005), porque los
+256 intervalos del histograma LBP se reparten la importancia. Entre las más altas están los
+descriptores de contexto de la imagen (número de candidatas, área y a* medianos, proporción de
+candidatas rojas), lo que confirma que el contexto ayuda a separar el árbol de delante del fondo.
+
+% ===========================================================================
+\section{Sistema final}
+
+El sistema final (clase \codigo{DetectorManzanas} del notebook) encadena:
+
+\begin{enumerate}
+  \item \textbf{Preprocesado:} reducción a media resolución, suavizado Gaussiano, máscara de cielo y
+        tierra y probabilidad por gradiente.
+  \item \textbf{Etapa A:} 38 características por píxel y Random Forest de 150 árboles, entrenado con
+        las 100 imágenes del conjunto inicial. Da un mapa de probabilidad que se escala a la
+        resolución original.
+  \item \textbf{Etapa B:} umbral de 0,70, apertura de radio 2, área mínima de 80 píxeles y Watershed;
+        304 descriptores por región; Random Forest de regiones de 200 árboles; se aceptan las
+        regiones con probabilidad $\ge 0{,}45$ y se refina el contorno.
+\end{enumerate}
+
+{\sloppy Los modelos y su configuración se guardan en \codigo{resultados/} (\codigo{modelo\_pixel.yml.gz},
+\codigo{config\_pixel.json}, \codigo{modelo\_regiones.yml.gz} y \codigo{config\_regiones.json}), de
+modo que el detector se puede cargar sin volver a entrenar. La función
+\codigo{detectar\_archivos} aplica el sistema a fotos nuevas y guarda, por cada una, la máscara
+(0/255) y la imagen con los contornos superpuestos (figura~\ref{fig:uso}).\par}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[height=8cm]{figuras/img_025_superpuesta.jpg}
+  \caption{Salida del sistema sobre la imagen 25 del conjunto inicial: 65 regiones de manzana, el
+  4,87\,\% de la imagen. Esta imagen se usó en el entrenamiento; la figura solo ilustra el formato
+  de salida.}
+  \label{fig:uso}
+\end{figure}
+
+% ===========================================================================
+\section{Evaluación sobre el test del profesor}
+\label{sec:test}
+
+Es la primera y única vez que se usan las 30 imágenes de \codigo{dataset\_test/}. Todos los modelos y
+parámetros estaban ya fijados con el conjunto inicial: aquí solo se predice y se mide. Se comparan
+las tres versiones del sistema: la línea base del experimento 1, la Etapa A sola con los parámetros
+del experimento 3 y el sistema final.
+
+Al revisar las imágenes de test se ven dos grupos muy diferentes, que se desglosan solo para
+describir los resultados (no se ha usado para ajustar nada):
+
+\begin{itemize}
+  \item \textbf{Imágenes 150--165:} una plantación como la del escenario B, con árboles jóvenes,
+        manzanas rojas o anaranjadas y árboles con manzanas amarillas al fondo.
+  \item \textbf{Imágenes 166--179:} otra plantación, con los árboles en sombra o a contraluz y cielo
+        azul intenso, sin equivalente en el conjunto inicial.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Resultados en el test del profesor (métricas por píxel globales y por objeto).}
+\label{tab:test}
+\small
+\begin{tabular}{llccccc}
+\toprule
+Imágenes & Método & Precisión & Recall & F1 & IoU & Precisión obj. \\
+\midrule
+\multirow{3}{*}{150--165}
+ & Umbral Cr\,$-$\,Cb + morfología & 0,677 & 0,548 & 0,606 & 0,434 & 0,622 \\
+ & Etapa A                        & 0,697 & 0,637 & 0,666 & 0,499 & 0,661 \\
+ & \cellcolor{fondotabla}Etapa A + B (final) & \cellcolor{fondotabla}0,793 & \cellcolor{fondotabla}0,685 &
+   \cellcolor{fondotabla}\mejor{0,735} & \cellcolor{fondotabla}\mejor{0,581} & \cellcolor{fondotabla}\mejor{0,899} \\
+\midrule
+\multirow{3}{*}{166--179}
+ & Umbral Cr\,$-$\,Cb + morfología & 0,741 & 0,039 & 0,074 & 0,039 & 0,730 \\
+ & Etapa A                        & 0,072 & 0,000 & 0,001 & 0,000 & 0,083 \\
+ & Etapa A + B (final)            & 0,832 & 0,008 & 0,016 & 0,008 & 0,900 \\
+\midrule
+\multirow{3}{*}{Las 30}
+ & Umbral Cr\,$-$\,Cb + morfología & 0,681 & 0,283 & 0,399 & 0,250 & 0,634 \\
+ & Etapa A                        & 0,692 & 0,305 & 0,423 & 0,269 & 0,648 \\
+ & \cellcolor{fondotabla}Etapa A + B (final) & \cellcolor{fondotabla}0,793 & \cellcolor{fondotabla}0,332 &
+   \cellcolor{fondotabla}\mejor{0,468} & \cellcolor{fondotabla}\mejor{0,306} & \cellcolor{fondotabla}\mejor{0,899} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Imágenes 150--165: el sistema generaliza}
+
+En la plantación parecida a la de entrenamiento, el sistema final obtiene \textbf{F1 0,735 e IoU
+0,581}, coherente con el 0,772 del k-fold. Cada etapa mejora a la anterior, igual que en desarrollo:
+la Etapa A suma 6 puntos de F1 sobre la línea base y la Etapa B otros 7. El efecto de la Etapa B se
+ve en la figura~\ref{fig:test152}: la Etapa A marca como manzana muchas manzanas amarillas de los
+árboles del fondo (rojo), y el clasificador de regiones las descarta casi todas. La precisión por
+objeto pasa de 0,661 a 0,899.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figuras/test_img152.jpg}
+  \caption{Imagen 152 del test. De izquierda a derecha: original, umbral Cr\,$-$\,Cb, Etapa A y
+  sistema final. Verde: acierto; rojo: falso positivo; azul: falso negativo.}
+  \label{fig:test152}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figuras/test_img160.jpg}
+  \caption{Imagen 160 del test, con la misma disposición y colores.}
+\end{figure}
+
+\subsection{Imágenes 166--179: el sistema no generaliza}
+
+En la plantación nueva ningún método funciona: el sistema final detecta menos del 1\,\% de los
+píxeles de manzana. Las manzanas de estas imágenes son de un rojo muy oscuro y están en sombra o a
+contraluz. Su luminancia mediana (canal L de Lab, escala 0--255 de OpenCV) es \textbf{45}, frente a
+201 en el escenario A, 150 en el escenario B y 154 en las imágenes 150--165. Es un aspecto muy
+alejado de lo que el sistema ha visto al entrenar, y todos los métodos basados en color, incluido el
+umbral simple, las clasifican como hoja o tronco (figura~\ref{fig:test172}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figuras/test_img172.jpg}
+  \caption{Imagen 172 del test. Casi todas las manzanas quedan sin detectar (azul).}
+  \label{fig:test172}
+\end{figure}
+
+Es un problema de cambio de dominio: el conjunto de entrenamiento no contiene ninguna condición de
+iluminación parecida. Se ha dejado así a propósito. Corregirlo ahora, después de ver el test, sería
+ajustar el sistema con el test, algo que el protocolo del proyecto prohíbe.
+
+En conjunto, sobre las 30 imágenes el sistema final es el mejor de los tres métodos (F1 0,468 e IoU
+0,306) y mantiene una precisión por objeto alta (0,899): cuando marca una manzana, casi siempre
+acierta. Lo que falla es el \emph{recall} en la plantación nueva.
+
+% ===========================================================================
+\section{Limitaciones}
+
+\begin{itemize}
+  \item \textbf{Generalización a condiciones de luz nuevas.} Es la limitación principal, como se ha
+        visto en las imágenes 166--179. Todas las características dependen del color y del brillo,
+        y no hay ninguna normalización de la iluminación.
+  \item \textbf{Ajuste del preprocesado con la partición fija.} La máscara de cielo y tierra y la
+        probabilidad por gradiente se ajustaron con las 80 imágenes de entrenamiento de la partición
+        fija, que forman parte de los bloques de validación del k-fold. Son modelos con muy pocos
+        parámetros (cuatro umbrales; dos colores medios y cuatro histogramas), así que es de esperar
+        que el efecto sea pequeño, pero no se ha medido: el k-fold puede ser ligeramente optimista.
+        El test no se ve afectado.
+  \item \textbf{Experimentos exploratorios con 20 imágenes de validación.} Los experimentos 1 y 2
+        usan una partición fija, menos fiable que el k-fold. Por eso el modelo final no se eligió con
+        ellos sino con Optuna y k-fold.
+  \item \textbf{Búsqueda de hiperparámetros limitada.} Optuna probó 30 combinaciones en la Etapa A
+        y 40 en la Etapa B por el tiempo de cálculo (la ejecución completa del notebook tarda unas
+        3 h 40 min). Es posible que haya combinaciones mejores.
+  \item \textbf{Descriptores de región redundantes.} Los 256 intervalos del histograma LBP son la
+        mayoría de los 304 descriptores y reparten la importancia. No se ha hecho selección de
+        descriptores.
+  \item \textbf{Refinado del contorno inactivo.} Con los parámetros elegidos no cambia la máscara
+        (sección del experimento 3).
+\end{itemize}
+
+% ===========================================================================
+\section{Conclusiones}
+
+Se ha construido un sistema completo de detección de manzanas con técnicas clásicas de visión por
+computador, sin redes neuronales y sin scikit-learn. Las decisiones de diseño salen de los datos:
+
+\begin{itemize}
+  \item El análisis exploratorio mostró que un único canal de color no basta (F1 máximo de 0,68) y
+        que el canal útil cambia con el tipo de manzana. Por eso se combina mucha información de
+        color, contexto y textura con un clasificador.
+  \item El clasificador por píxel (Random Forest, elegido con Optuna y k-fold) mejora claramente la
+        mejor umbralización.
+  \item La clasificación de regiones con descriptores de forma, textura y contexto de la imagen
+        resuelve el requisito más difícil del enunciado, distinguir las manzanas del árbol de
+        delante de las del fondo: la precisión por objeto sube de 0,75 a 0,89 en k-fold y de 0,66 a
+        0,90 en el test comparable.
+  \item El protocolo de evaluación (bloques de imágenes consecutivas, k-fold y test usado una sola
+        vez) da estimaciones fiables: el F1 del k-fold (0,772) y el del test comparable (0,735) son
+        coherentes.
+\end{itemize}
+
+La limitación principal es la dependencia del color y la iluminación, que deja fuera la plantación
+nueva del test. Las líneas de mejora más directas, dentro del enfoque clásico, son normalizar la
+iluminación antes de extraer características y ampliar el conjunto de entrenamiento con imágenes en
+sombra y a contraluz.
+
+% ===========================================================================
+\section{Relación con el temario}
+
+\begin{table}[H]
+\centering
+\caption{Técnicas usadas y tema de la asignatura al que corresponden.}
+\small
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+Tema & Técnicas usadas en el proyecto \\
+\midrule
+Tema 2. Imagen & Espacios de color RGB, HSV, Lab y YCrCb; índice Cr\,$-$\,Cb; codificación circular del
+tono. \\
+Tema 3. Transformaciones & Escalado con interpolación; suavizado Gaussiano; filtros de media. \\
+Tema 4. Procesamiento & Gradiente de Sobel; Laplaciana y Laplaciana de la Gaussiana; diferencia de
+Gaussianas; morfología (apertura, cierre, dilatación); varianza de la Laplaciana como medida de
+nitidez. \\
+Tema 5. Segmentación & Otsu, umbral fijo y umbralización adaptativa; K-means; componentes conexas;
+relleno de huecos; transformada de distancia y Watershed con marcadores; métricas de segmentación
+(matriz de confusión, F1/Dice, IoU). \\
+Tema 6. Características & Momentos centrales y de Hu; circularidad, excentricidad y extensión; LBP. \\
+Tema 7. Reconocimiento & Clasificador por histogramas, KNN, SVM lineal y RBF, árbol de decisión y
+Random Forest; estandarización; desequilibrio de clases; validación cruzada. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ===========================================================================
+\section{Declaración de uso de herramientas de IA}
+
+\begin{description}[style=nextline, leftmargin=0.6cm, font=\normalfont\itshape]
+  \item[Herramientas utilizadas:]
+    Claude Code, asistente de programación de Anthropic, con los modelos Claude Sonnet 5.5 y Claude
+    Opus 5.5.
+
+  \item[Finalidad del uso:]
+    Apoyo en la escritura, depuración y organización del código del notebook; búsqueda de
+    implementaciones equivalentes en OpenCV y NumPy para no depender de scikit-learn; redacción del
+    README y de un primer borrador de esta memoria a partir del notebook y de los resultados
+    guardados.
+
+  \item[Indicaciones o instrucciones proporcionadas:]
+    Se le indicaron las restricciones del enunciado y del profesor: usar solo técnicas de los temas
+    2 a 7, sin redes neuronales ni scikit-learn; todo el código en un único notebook; elegir los
+    hiperparámetros con k-fold sobre el conjunto inicial y usar el test del profesor una sola vez al
+    final, sin entrenar ni ajustar nada con él; y redactar la memoria a partir de los resultados
+    reales de la ejecución.
+
+  \item[Uso del contenido generado:]
+    El código propuesto se integró en el notebook después de revisarlo y ejecutarlo. El diseño del
+    sistema, los experimentos y la interpretación de los resultados se discutieron y decidieron
+    durante el desarrollo. El borrador de la memoria se ha usado como base del texto final.
+
+  \item[Revisión y edición:]
+    El notebook se ha ejecutado completo de principio a fin. Todas las cifras de esta memoria se han
+    contrastado con las salidas del notebook y los ficheros de \codigo{resultados/}. El texto se ha
+    revisado y editado por el autor, que asume la responsabilidad de su contenido.
+
+  \item[Limitaciones y consideraciones éticas:]
+    Las herramientas de IA pueden proponer código incorrecto o técnicas fuera del temario, por lo que
+    cada propuesta se comprobó contra los apuntes y ejecutándola. No se han compartido datos
+    personales. Las imágenes son las proporcionadas por la asignatura. El trabajo, las decisiones y
+    su defensa son responsabilidad del autor.
+\end{description}
+
+% ===========================================================================
+\appendix
+\section{Reproducción}
+
+\subsection*{Instalación y ejecución}
+
+\begin{lstlisting}
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m nbconvert --to notebook --execute --inplace \
+    --ExecutePreprocessor.timeout=-1 proyecto_manzanas.ipynb
+\end{lstlisting}
+
+Versiones principales: Python 3.9, OpenCV 4.14 (\codigo{opencv-python-headless}), NumPy 2.0.2,
+SciPy 1.13.1, Matplotlib 3.9.4, Optuna 5.0.0 y FiftyOne 1.16.0. La ejecución completa tarda unas
+3 h 40 min; casi todo es la búsqueda con Optuna de la Etapa A. El número de pruebas se puede reducir
+con las variables \codigo{N\_PRUEBAS\_A} y \codigo{N\_PRUEBAS\_B}. FiftyOne instala scikit-learn y
+scikit-image porque los necesita internamente, pero el código del proyecto no los usa.
+
+\subsection*{Estructura del proyecto}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+Ruta & Contenido \\
+\midrule
+\codigo{proyecto\_manzanas.ipynb} & Todo el código: datos, experimentos, sistema final, test y FiftyOne. \\
+\codigo{dataset\_manzanas/} & Conjunto inicial: 100 imágenes con su máscara. \\
+\codigo{dataset\_test/} & Test del profesor: 30 imágenes con su máscara. \\
+\codigo{resultados/} & Modelos, configuración, mapas de probabilidad (\codigo{prob/}), resultados de
+cada experimento en JSON, tabla de test y figuras. \\
+\codigo{salida/} & Máscaras y superposiciones generadas por \codigo{detectar\_archivos}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection*{Organización del notebook}
+
+\begin{enumerate}[itemsep=0pt]
+  \item Datos y partición.
+  \item Métricas de evaluación.
+  \item Análisis exploratorio.
+  \item Preprocesado y características por píxel.
+  \item Postprocesado de máscaras.
+  \item Experimento 1: líneas base por umbralización y clustering.
+  \item Etapa A: seis modelos por píxel (experimento 2).
+  \item Ajuste de la Etapa A con Optuna y k-fold; mapas \emph{out-of-fold}.
+  \item Etapa B: regiones candidatas, descriptores y ajuste con Optuna (experimento 3).
+  \item Sistema final.
+  \item Evaluación única sobre el test del profesor.
+  \item Uso sobre imágenes nuevas.
+  \item Visualización con FiftyOne (dataset \codigo{manzanas\_vc1} con las 130 imágenes, máscaras,
+        mapas de probabilidad y métricas por imagen).
+\end{enumerate}
+
+\end{document}
