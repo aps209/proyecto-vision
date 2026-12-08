@@ -86,19 +86,14 @@ del fondo y las caídas en el suelo no cuentan: las máscaras de referencia no l
 el sistema tiene que aprender a descartarlas.
 
 El enunciado impone una restricción fuerte: \textbf{solo se pueden usar técnicas tradicionales de
-visión por computador estudiadas en la asignatura}. En consecuencia:
-
-\begin{itemize}
-  \item No hay redes neuronales. Todo el sistema se construye con técnicas de los temas 2 a 7
-        (color, filtrado, morfología, segmentación, descriptores y clasificadores clásicos).
-  \item Los clasificadores son los del módulo de aprendizaje automático de OpenCV (\codigo{cv2.ml})
-        o están programados a mano con NumPy. El código no usa scikit-learn.
-  \item Optuna se usa solo como herramienta de búsqueda de hiperparámetros, y FiftyOne solo para
-        visualizar resultados; ninguno de los dos forma parte del sistema de detección.
-\end{itemize}
+visión por computador estudiadas en la asignatura}. En consecuencia,
+no hay redes neuronales y todo se construye con técnicas de los temas 2 a 7. Los clasificadores son
+los de OpenCV (\codigo{cv2.ml}) o están programados a mano con NumPy; el código no usa scikit-learn.
+Optuna solo busca hiperparámetros y FiftyOne solo visualiza; ninguno forma parte del detector.
 
 Todo el código está en un único notebook, \codigo{proyecto\_manzanas.ipynb}, que se ejecuta de
-principio a fin y guarda modelos, resultados y figuras en \codigo{resultados/}.
+principio a fin (1 h 47 min) y guarda modelos, resultados y figuras en \codigo{resultados/}. Las
+instrucciones de instalación y ejecución están en el \codigo{README.md}.
 
 \paragraph{Cómo está contada esta memoria.} Sigue el orden en que fuimos haciendo el trabajo, con sus
 tropiezos. Empezamos mirando los datos y probando lo más sencillo, umbralizar un canal de color. Vimos
@@ -127,11 +122,9 @@ Versión & Qué cambia & F1 & 150--165 & 166--179 & Las 30 \\
 \end{tabular}
 \end{table}
 
-\paragraph{Una advertencia sobre el test.} La versión 1 se ajustó solo con el conjunto inicial y se
-midió una vez en el test. Las versiones 2 y 3 se decidieron \textbf{después de ver el resultado de la
-versión 1 en el test}. Sus cifras de test sirven para describir cómo cambia el comportamiento, pero no
-son una estimación limpia de lo que haría el sistema con imágenes nuevas. La única medida limpia es la
-de la versión 1. En cada punto donde esto importa, la memoria lo recuerda.
+\paragraph{Una advertencia sobre el test.} Las versiones 2 y 3 se decidieron \textbf{después de ver el
+resultado de la versión 1 en el test}. Sus cifras de test describen cómo cambia el comportamiento, pero
+la única medida limpia es la de la versión 1.
 
 \paragraph{Resultado.} La versión 3 es el sistema final. Tiene un \emph{recall} del 90\,\% en el k-fold y
 llega a un F1 de 0,286 en las imágenes a contraluz, donde la versión 1 casi no detectaba nada. Lo paga
@@ -151,9 +144,7 @@ Se trabaja con dos conjuntos que \textbf{no se mezclan en ningún momento}:
         hiperparámetros y entrenamiento de los modelos finales.
   \item \textbf{Test} (\codigo{dataset\_test/}, 30 imágenes, \codigo{img\_150} a
         \codigo{img\_179}). Se reserva para medir el sistema ya terminado y no se entrena nunca con él.
-        La primera versión se midió con él una sola vez y sin ajustar nada. Las versiones 2 y 3 se
-        decidieron después de ver esos resultados, y la memoria lo dice cada vez que toca. El notebook
-        comprueba con un \codigo{assert} que ninguna imagen está en los dos conjuntos.
+        El notebook comprueba con un \codigo{assert} que ninguna imagen está en los dos conjuntos.
 \end{itemize}
 
 Todas las imágenes son de $1280\times720$ píxeles (vertical) y cada una tiene su máscara binaria de
@@ -338,9 +329,8 @@ fijo aprendido es claramente el mejor (F1 0,601 con morfología) y se queda como
 \emph{recall} de 0,50 confirma lo visto en el análisis: con un solo canal se pierde la mitad de la
 manzana.
 
-Con una validación de solo 20 imágenes, esto es una referencia y no una medida fina. Nos dice lo que ya
-sospechábamos: el mejor método sin aprendizaje deja pasar la mitad de la manzana. Ese F1 de 0,60 es el
-suelo que tiene que superar el sistema siguiente.
+Con solo 20 imágenes de validación es una referencia, no una medida fina: ese F1 de 0,60 es el suelo
+que tiene que superar el sistema siguiente.
 \section{La propuesta: un sistema en dos etapas}
 
 Si un canal y un umbral no bastan, hace falta algo que combine muchas pistas, y si el color no distingue
@@ -531,9 +521,8 @@ Posición & 1 & Coordenada vertical normalizada (las manzanas del suelo están a
 
 \subsection{Modelos comparados}
 
-Con las 38 características, la Etapa A es un clasificador que decide, para cada píxel, si es manzana. Lo
-primero fue ver qué tipo de modelo se adapta mejor. Se entrena un clasificador sobre las 38 características por píxel. El resultado es un mapa de
-probabilidad de manzana; los píxeles de cielo y tierra tienen probabilidad 0. Se probaron seis
+La Etapa A es un clasificador que, con las 38 características, da a cada píxel una probabilidad de ser
+manzana (0 en cielo y tierra). Lo primero fue ver qué tipo de modelo se adapta mejor: se probaron seis
 modelos del Tema 7, todos sin scikit-learn (tabla~\ref{tab:modelos}).
 
 \begin{table}[H]
@@ -677,30 +666,15 @@ valores por defecto.
   \label{fig:optunaA}
 \end{figure}
 
-\paragraph{Mapas \emph{out-of-fold}.} Con la configuración elegida se generan los mapas de
-probabilidad que usa la Etapa B:
-
-\begin{itemize}
-  \item \textbf{Conjunto inicial:} cada bloque lo predice el modelo entrenado con los otros nueve.
-        Así los mapas tienen errores realistas y la Etapa B aprende a corregirlos, en vez de aprender
-        de mapas casi perfectos que el modelo ya había visto.
-  \item \textbf{Test:} lo predice el modelo final, entrenado con las 100 imágenes del conjunto
-        inicial.
-\end{itemize}
 
 \subsection{Los mapas de probabilidad: qué ve cada etapa}
 \label{sec:mapas}
 
-Hay varios mapas en el proyecto y es fácil confundirlos, así que conviene dejar claro quién usa cuál.
 La Etapa A produce un \textbf{mapa de probabilidad} de manzana, un valor entre 0 y 1 por píxel
-(figura~\ref{fig:mapas}). Se calcula a media resolución, se guarda como PNG de 8 bits en
-\codigo{resultados/prob/} (130 imágenes) y se vuelve a escalar a la resolución original cuando alguien lo
-necesita. Los píxeles de cielo y tierra tienen probabilidad 0. Dentro de la Etapa A, el modelo parte de
-38 mapas de características, entre ellos los tres de probabilidad por gradiente (color, textura y combinado).
-
-La tabla~\ref{tab:mapas} resume qué mapa usa cada paso. Lo importante es la diferencia entre el conjunto
-inicial y el test: los mapas de las 100 imágenes iniciales son \emph{out-of-fold}, y los del test los
-predice el modelo final.
+(figura~\ref{fig:mapas}), que se guarda en \codigo{resultados/prob/} (130 imágenes). La
+tabla~\ref{tab:mapas} resume qué mapa usa cada paso. Lo importante es la diferencia entre el conjunto
+inicial y el test: en las 100 imágenes iniciales los mapas son \emph{out-of-fold} (cada bloque lo
+predice el modelo entrenado con los otros nueve) y los del test los predice el modelo final.
 
 \begin{table}[H]
 \centering
@@ -724,10 +698,8 @@ procesar cada imagen \\
 \end{tabularx}
 \end{table}
 
-La razón de usar mapas \emph{out-of-fold} para la Etapa B es la que ya vimos: si la Etapa B se
-entrenara con mapas de imágenes que la Etapa A ya había visto, aprendería de mapas casi perfectos y no
-sabría corregir los errores reales. Con ellos, ve los fallos que la Etapa A comete con imágenes nuevas.
-Los mapas guardados en \codigo{resultados/prob/} son los de la última ejecución, la de la versión 3.
+Los mapas \emph{out-of-fold} son necesarios: si la Etapa B se entrenara con mapas de imágenes que la
+Etapa A ya había visto, aprendería de mapas casi perfectos y no sabría corregir los errores reales.
 
 \begin{figure}[H]
   \centering
@@ -777,10 +749,8 @@ Cada candidata se describe con 304 descriptores (Temas 4, 6 y 7):
         amarillas son del fondo.
 \end{itemize}
 
-\paragraph{LBP básico.} Se programó a mano siguiendo los apuntes: cada píxel se compara con sus 8
-vecinos en el orden superior izquierdo, superior central, superior derecho, central izquierdo,
-central derecho, inferior izquierdo, inferior central e inferior derecho. Cada vecino mayor o igual
-que el centro aporta un 1, y los 8 bits forman un código de 0 a 255.
+\paragraph{LBP básico.} Se programó a mano siguiendo los apuntes: cada vecino de los 8 que sea mayor o
+igual que el centro aporta un 1, y los 8 bits forman un código de 0 a 255.
 
 \paragraph{Etiquetado y clasificador.} Una candidata se etiqueta como manzana si al menos el 50\,\%
 de sus píxeles cae sobre manzana real. Con estas etiquetas se entrena un Random Forest de regiones
@@ -873,11 +843,6 @@ Conclusiones del experimento:
         salen de un umbral de 0,70, así que casi todos sus píxeles superan el umbral de refinado de
         0,6. Se deja en el sistema porque es lo que eligió Optuna, pero en la práctica es inactivo.
 \end{itemize}
-
-Las importancias del Random Forest de regiones están muy repartidas (la mayor es 0,005), porque los
-256 intervalos del histograma LBP se reparten la importancia. Entre las más altas están los
-descriptores de contexto de la imagen (número de candidatas, área y a* medianos, proporción de
-candidatas rojas), lo que confirma que el contexto ayuda a separar el árbol de delante del fondo.
 
 % ===========================================================================
 \section{El primer sistema completo (versión 1)}
@@ -998,28 +963,20 @@ umbral simple, las clasifican como hoja o tronco (figura~\ref{fig:test172}).
 \end{figure}
 
 Es un problema de cambio de dominio: el conjunto de entrenamiento no contiene ninguna condición de
-iluminación parecida, y el k-fold, que solo ve esas 100 imágenes, no podía avisarnos. Hasta aquí todo se
-había hecho sin mirar el test. A partir de este punto cambiamos cosas \emph{después de verlo}, y por eso
-lo contamos aparte y con las cautelas del caso (sección~\ref{sec:despues}).
+iluminación parecida, y el k-fold, que solo ve esas 100 imágenes, no podía avisarnos.
 
 En conjunto, sobre las 30 imágenes el sistema completo es el mejor de los tres métodos (F1 0,468 e IoU
-0,306) y mantiene una precisión por objeto alta (0,899): cuando marca una manzana, casi siempre
-acierta. Lo que falla es el \emph{recall} en la plantación nueva. Esta es la única cifra de test
-que se obtuvo sin haber visto antes el test, y es la que hay que usar para hablar de cómo se comporta
-el método con imágenes que no ha visto.
+0,306) y mantiene una precisión por objeto alta (0,899). Lo que falla es el \emph{recall} en la
+plantación nueva.
 
 % ===========================================================================
 \section{Después del test: qué cambiamos y por qué}
 \label{sec:despues}
 
-Hasta aquí se había hecho todo sin mirar el test. Lo que sigue se decidió \textbf{después de verlo}. Lo
-contamos en orden, con los fallos incluidos, y repetimos la advertencia: las cifras de test de las
-versiones 2 y 3 no son una medida limpia, porque conocer las imágenes 166--179 influyó en qué
-probamos. La única estimación limpia es la de la versión 1.
-
-Hubo una precaución. Todo lo que se cambió se eligió con el k-fold del conjunto inicial y con reglas
-fijadas antes de ejecutar, y el test se midió una vez por versión. Los casos en que se miró el test
-para decidir algo están marcados.
+Hasta aquí se había hecho todo sin mirar el test. Lo que sigue se decidió \textbf{después de verlo},
+así que las cifras de test de las versiones 2 y 3 no son una medida limpia. Como precaución, todo lo
+que se cambió se eligió con el k-fold del conjunto inicial y con reglas fijadas antes de ejecutar, y el
+test se midió una vez por versión. Los casos en que se miró el test para decidir algo están marcados.
 \subsection{Versión 2: ajustar para encontrar más manzana}
 \label{sec:v2}
 
@@ -1124,9 +1081,8 @@ manzana. Seguía lejos de funcionar, y queríamos entender por qué antes de cam
 \subsection{Diagnóstico: dónde se pierden las manzanas a contraluz}
 \label{sec:diag}
 
-Con la versión 2 el fallo seguía ahí, aunque más pequeño. Antes de tocar nada más quisimos saber
-\emph{dónde} se perdían las manzanas de las imágenes 166--179. Medimos cuánta manzana sobrevive a cada
-paso del sistema, con los modelos de la versión 2 (tabla~\ref{tab:diagnostico} y
+Para saber \emph{dónde} se perdían las manzanas de las imágenes 166--179, medimos cuánta manzana
+sobrevive a cada paso del sistema, con los modelos de la versión 2 (tabla~\ref{tab:diagnostico} y
 figura~\ref{fig:diagnostico}).
 
 \begin{table}[H]
@@ -1452,9 +1408,8 @@ Los motivos para quedarnos con la versión 3:
 
 Si lo que más importara fuera no marcar nada que no sea manzana, la mejor elección sería la versión 1, y
 la versión 2 queda en un punto intermedio. Cambiar de versión solo exige cargar otros umbrales y otro
-modelo de regiones. Y conviene repetirlo: si hubiera que dar una sola cifra fiable de cómo se comporta el
-método con imágenes que no ha visto, sería la de la versión 1 (F1 0,735 con luz parecida a la de
-entrenamiento), porque es la única que se obtuvo sin ver antes el test.
+modelo de regiones. Como cifra fiable con imágenes no vistas, la de la versión 1 (F1 0,735 con luz
+parecida a la de entrenamiento) sigue siendo la única limpia.
 
 \section{Todos los resultados: entrenamiento, validación y test}
 \label{sec:todo}
@@ -1469,11 +1424,9 @@ significa cada columna:
         (sistema final).
   \item \textbf{Test} son las 30 imágenes de \codigo{dataset\_test/}. Solo se mide el sistema completo y
         las referencias directas (umbral y Etapa A sola).
-  \item \textbf{Entrenamiento}: \textbf{casi no se guardó}. Las decisiones se tomaron siempre con
-        validación, y un resultado sobre las imágenes con las que se entrena es optimista y no sirve para elegir.
-        La única cifra de entrenamiento que tenemos es la del umbral fijo del experimento 1, que se
-        calcula al aprender el umbral (0,664). Donde no hay dato, la tabla pone un guion; no lo hemos
-        estimado.
+  \item \textbf{Entrenamiento}: \textbf{casi no se guardó}, porque las decisiones se tomaron siempre con
+        validación. La única cifra es la del umbral fijo del experimento 1 (0,664). Donde no hay dato,
+        la tabla pone un guion.
 \end{itemize}
 
 Las tablas de los experimentos 1 y 2 usan las cifras de la ejecución final. En la sección de la Etapa A se
@@ -1603,13 +1556,11 @@ entre las tres es la que se discutió antes.
         cifras de test de las versiones 2 y 3 como orientativas. Lo hemos marcado en cada sitio. El barrido
         de umbrales sobre el test sirvió para saber si el 0,4 era posible, y es exactamente lo que no se
         debe usar para elegir parámetros; por eso se usó solo para describir.
-  \item \textbf{El refinado del contorno no hace nada.} En las versiones 1 y 2, las métricas con y sin
-        refinado son idénticas (en la versión 2, F1 0,753 en ambos casos): las regiones salen de un
-        umbral más alto que el de refinado y no se quita ningún píxel. En la versión 3 no lo hemos
-        vuelto a comprobar. Sigue en el código, pero es probable que no aporte.
+  \item \textbf{El refinado del contorno no hace nada.} En las versiones 1 y 2 las métricas con y sin
+        refinado son idénticas; en la versión 3 no lo hemos vuelto a comprobar.
   \item \textbf{Las importancias de la Etapa B son casi planas.} El descriptor más importante pesa 0,005,
-        cuando con 304 descriptores un reparto uniforme daría 0,0033. Los 256 intervalos del histograma
-        LBP reparten la importancia, así que de ese ranking no se pueden sacar conclusiones.
+        frente a 0,0033 de un reparto uniforme: los 256 intervalos del LBP se reparten la importancia y
+        de ese ranking no se pueden sacar conclusiones.
   \item \textbf{La Etapa B quita detecciones buenas con poca luz.} Con los umbrales de la versión 2, en las
         imágenes 166--179 la Etapa A sola (F1 0,223) superaba al sistema completo (0,178). El clasificador
         de regiones aprendió con manzanas bien iluminadas y rechazaba muchas oscuras. Con los umbrales
@@ -1626,9 +1577,6 @@ entre las tres es la que se discutió antes.
         manzanas a contraluz tienen un brillo mediano de 45 sobre 255, frente a 150--200 en el conjunto
         inicial, y todas las características dependen del color y del brillo. No hay ninguna
         normalización de la iluminación.
-  \item \textbf{Las cifras de test de las versiones 2 y 3 no son limpias.} Se decidieron después de ver el
-        test y, en el caso de la versión 3, el punto elegido coincide con el mejor del barrido sobre el
-        test.
   \item \textbf{Precisión baja en el sistema final.} La versión 3 tiene una precisión por objeto de 0,43 con
         buena luz y de 0,33 a contraluz. Un robot con este detector intentaría coger cosas que no son
         manzanas.
@@ -1637,9 +1585,6 @@ entre las tres es la que se discutió antes.
         fija, que forman parte de los bloques de validación del k-fold. Son modelos con muy pocos
         parámetros, así que es de esperar que el efecto sea pequeño, pero no se ha medido: el k-fold
         puede ser ligeramente optimista. El test no se ve afectado.
-  \item \textbf{Experimentos exploratorios con 20 imágenes de validación.} Los experimentos 1 y 2
-        usan una partición fija, menos fiable que el k-fold. Por eso el modelo final no se eligió con
-        ellos sino con Optuna y k-fold.
   \item \textbf{Búsqueda de hiperparámetros limitada.} Optuna probó 30 combinaciones en la Etapa A y 40 en
         la Etapa B por el tiempo de cálculo. Es posible que haya combinaciones mejores.
   \item \textbf{Descriptores de región redundantes.} Los 256 intervalos del histograma LBP son la mayoría
@@ -1684,10 +1629,8 @@ computador, sin redes neuronales y sin scikit-learn. Lo que sacamos del recorrid
         \emph{recall} del k-fold de 0,751 a 0,903 y baja la precisión de 0,794 a 0,585.
 \end{itemize}
 
-Las cifras de las versiones 2 y 3 en el test salen de decisiones tomadas después de ver el test, y por eso
-son orientativas. La línea de mejora más clara, dentro del enfoque clásico, es normalizar la iluminación
-antes de extraer características y ampliar el conjunto de entrenamiento con imágenes en sombra y a
-contraluz, validándolo con el k-fold.
+La línea de mejora más clara, dentro del enfoque clásico, es normalizar la iluminación antes de extraer
+características y entrenar también con imágenes en sombra y a contraluz, validándolo con el k-fold.
 % ===========================================================================
 \section{Relación con el temario}
 
@@ -1757,69 +1700,5 @@ Random Forest; estandarización; desequilibrio de clases; validación cruzada. \
     personales. Las imágenes son las proporcionadas por la asignatura. El trabajo, las decisiones y
     su defensa son responsabilidad del autor.
 \end{description}
-
-% ===========================================================================
-\appendix
-\section{Reproducción}
-
-\subsection*{Instalación y ejecución}
-
-\begin{lstlisting}
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python -m nbconvert --to notebook --execute --inplace \
-    --ExecutePreprocessor.timeout=-1 proyecto_manzanas.ipynb
-\end{lstlisting}
-
-Versiones principales: Python 3.9, OpenCV 4.14 (\codigo{opencv-python-headless}), NumPy 2.0.2,
-SciPy 1.13.1, Matplotlib 3.9.4, Optuna 5.0.0 y FiftyOne 1.16.0. La ejecución completa del notebook
-actual (versión 3) tardó 1 h 47 min en un Mac, con 30 pruebas de Optuna en la Etapa A, 40 en la Etapa B
-y una rejilla de 25 puntos de trabajo en el k-fold, que son unos 21 minutos. La versión 1, con Random
-Forest en la Etapa A, tardaba unas 3 h 40 min. El número de pruebas se puede reducir con las variables
-\codigo{N\_PRUEBAS\_A} y \codigo{N\_PRUEBAS\_B}. FiftyOne instala scikit-learn y scikit-image porque los
-necesita internamente, pero el código del proyecto no los usa.
-
-El script \codigo{memoria/hacer\_figuras.py} genera, a partir de \codigo{resultados/}, las figuras
-de comparación entre versiones (\ref{fig:diagnostico}, \ref{fig:puntos}, \ref{fig:f1versiones} y
-\ref{fig:versiones}). Los resultados de las versiones 1 y 2 están guardados en
-\codigo{resultados/v1\_criterio\_f1/} y \codigo{resultados/v2\_fbeta/}.
-
-\subsection*{Estructura del proyecto}
-
-\begin{table}[H]
-\centering
-\small
-\begin{tabularx}{\textwidth}{l X}
-\toprule
-Ruta & Contenido \\
-\midrule
-\codigo{proyecto\_manzanas.ipynb} & Todo el código: datos, experimentos, sistema final, test y FiftyOne. \\
-\codigo{dataset\_manzanas/} & Conjunto inicial: 100 imágenes con su máscara. \\
-\codigo{dataset\_test/} & Test: 30 imágenes con su máscara. \\
-\codigo{resultados/} & Modelos, configuración, mapas de probabilidad (\codigo{prob/}), resultados de
-cada experimento en JSON, tabla de test y figuras. \\
-\codigo{salida/} & Máscaras y superposiciones generadas por \codigo{detectar\_archivos}. \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-\subsection*{Organización del notebook}
-
-\begin{enumerate}[itemsep=0pt]
-  \item Datos y partición.
-  \item Métricas de evaluación.
-  \item Análisis exploratorio.
-  \item Preprocesado y características por píxel.
-  \item Postprocesado de máscaras.
-  \item Experimento 1: líneas base por umbralización y clustering.
-  \item Etapa A: seis modelos por píxel (experimento 2).
-  \item Ajuste de la Etapa A con Optuna y k-fold; mapas \emph{out-of-fold}.
-  \item Etapa B: regiones candidatas, descriptores y ajuste con Optuna (experimento 3).
-  \item Versión 3 (punto de trabajo más permisivo) y sistema final.
-  \item Evaluación en el test (versiones 1, 2 y 3).
-  \item Uso sobre imágenes nuevas.
-  \item Visualización con FiftyOne (dataset \codigo{manzanas\_vc1} con las 130 imágenes, máscaras,
-        mapas de probabilidad y métricas por imagen).
-\end{enumerate}
 
 \end{document}

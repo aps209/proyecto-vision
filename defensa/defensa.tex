@@ -1,337 +1,535 @@
-\documentclass[aspectratio=169,11pt,xcolor=table]{beamer}
+\documentclass[aspectratio=169,10pt,xcolor=table]{beamer}
 
 % Defensa del proyecto (10 minutos). Compilar con:  tectonic defensa.tex
-\usepackage{iftex}
-\ifTUTeX
-  \usepackage{fontspec}
-\else
-  \usepackage[T1]{fontenc}
-  \usepackage[utf8]{inputenc}
-\fi
+% Usa la fuente Avenir Next del sistema (macOS). En otro equipo, cambiar \setsansfont por otra sans.
+\usepackage{fontspec}
+\setsansfont{Avenir Next}[UprightFont=* Regular, BoldFont=* Demi Bold,
+                          ItalicFont=* Italic, BoldItalicFont=* Demi Bold Italic]
+\usefonttheme{professionalfonts}
 \usepackage[spanish,es-nodecimaldot]{babel}
-\usepackage{lmodern}
-\usepackage{booktabs}
 \usepackage{array}
-\usepackage{xcolor}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,fit}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage[most]{tcolorbox}
 
-\graphicspath{{../memoria/figuras/}}
+\graphicspath{{../memoria/figuras/}{img/}}
 
-\definecolor{acento}{HTML}{B03A48}
-\definecolor{gris}{HTML}{555555}
-\definecolor{cvuno}{HTML}{257DE0}
-\definecolor{cvdos}{HTML}{F47230}
-\definecolor{cvtres}{HTML}{00B894}
-\definecolor{fondotabla}{HTML}{F2F2F2}
+% ---------------------------------------------------------------- colores
+\definecolor{tinta}{HTML}{1E2A33}
+\definecolor{gris}{HTML}{6B7680}
+\definecolor{linea}{HTML}{D9DEE2}
+\definecolor{fondo}{HTML}{F3F5F6}
+\definecolor{vuno}{HTML}{257DE0}   % versión 1
+\definecolor{vdos}{HTML}{F47230}   % versión 2
+\definecolor{vtres}{HTML}{00B894}  % versión 3
+\definecolor{gana}{HTML}{0A8A2A}
+\definecolor{pierde}{HTML}{D63C3D}
+\definecolor{contraluz}{HTML}{6A4CE2}
 
-\renewcommand{\familydefault}{\sfdefault}
+% ---------------------------------------------------------------- plantilla
 \setbeamertemplate{navigation symbols}{}
-\setbeamercolor{frametitle}{fg=acento}
-\setbeamerfont{frametitle}{series=\bfseries,size=\large}
-\setbeamercolor{normal text}{fg=black!85}
-\setbeamercolor{itemize item}{fg=acento}
-\setbeamercolor{itemize subitem}{fg=acento}
-\setbeamertemplate{itemize item}{\raise.15ex\hbox{\vrule width 4pt height 4pt}}
-\setbeamersize{text margin left=1cm,text margin right=1cm}
-\setbeamertemplate{footline}{%
-  \hfill{\scriptsize\color{gris}Detección de manzanas · \insertframenumber\hspace{0.6cm}}\vspace{0.3cm}}
+\setbeamercolor{normal text}{fg=tinta}
+\setbeamercolor{structure}{fg=tinta}
+\setbeamersize{text margin left=0.9cm,text margin right=0.9cm}
+\setbeamertemplate{itemize item}{\raise.35ex\hbox{\color{gris}\vrule width 3.5pt height 3.5pt}}
+\setbeamertemplate{itemize subitem}{\raise.35ex\hbox{\color{gris}\vrule width 2.5pt height 2.5pt}}
+
+% Parte actual de la charla (0 = sin barra de progreso)
+\newcommand{\seccion}{0}
+\newcommand{\parte}[1]{\renewcommand{\seccion}{#1}}
+
+% Barra de progreso. Siempre ocupa la misma altura, para que beamer reserve el espacio.
+\setbeamertemplate{headline}{%
+  \vskip0.4cm
+  \hspace*{0.9cm}%
+  \begin{tikzpicture}
+    \useasboundingbox (0,0) rectangle (14.2,0.42);
+    \ifnum\seccion>0
+    \foreach \n [count=\i] in {El problema,Lo que hemos hecho,Sistema final,Conclusiones} {
+      \pgfmathsetmacro\x{(\i-1)*3.6}
+      \ifnum\i=\seccion
+        \draw[tinta,line width=1.6pt] (\x,0) -- ++(3.4,0);
+        \node[anchor=base west,inner sep=0pt,font=\scriptsize\bfseries,text=tinta] at (\x,0.2) {\n};
+      \else
+        \draw[linea,line width=1.6pt] (\x,0) -- ++(3.4,0);
+        \node[anchor=base west,inner sep=0pt,font=\scriptsize,text=gris] at (\x,0.2) {\n};
+      \fi
+    }
+    \fi
+  \end{tikzpicture}}
+
 \setbeamertemplate{frametitle}{%
-  \vskip0.35cm\usebeamercolor[fg]{frametitle}\usebeamerfont{frametitle}\insertframetitle\par}
+  \vskip0.3cm
+  {\fontsize{17}{20}\selectfont\bfseries\color{tinta}\insertframetitle\par}}
 
-\newcommand{\mejor}[1]{\textbf{#1}}
-\newcommand{\nota}[1]{{\footnotesize\color{gris}#1}}
+\setbeamertemplate{footline}{%
+  \hfill{\fontsize{7}{8}\selectfont\color{gris}\insertframenumber\,/\,\inserttotalframenumber}%
+  \hspace*{0.9cm}\vskip0.25cm}
 
-\title{Detección de manzanas\\con visión por computador clásica}
+% ---------------------------------------------------------------- piezas
+\newcommand{\nota}[1]{{\footnotesize\color{gris}#1\par}}
+\newcommand{\sube}{\tikz[baseline=0pt]\fill[gana] (0,0) -- (0.22,0) -- (0.11,0.19) -- cycle;}
+\newcommand{\baja}{\tikz[baseline=0pt]\fill[pierde] (0,0.19) -- (0.22,0.19) -- (0.11,0) -- cycle;}
+\newcommand{\flecha}{\,$\rightarrow$\,}
+
+% Etiqueta de versión: \etiqueta{vuno}{Qué cambiamos}
+\newcommand{\etiqueta}[2]{\tikz[baseline=(e.base)]\node[fill=#1!14,draw=#1,line width=0.8pt,rounded corners=2pt,
+  inner xsep=5pt,inner ysep=2.5pt,font=\footnotesize\bfseries,text=tinta] (e) {#2};}
+
+\newtcolorbox{tarjeta}[1][]{enhanced,colback=fondo,colframe=fondo,boxrule=0pt,arc=4pt,
+  left=9pt,right=9pt,top=7pt,bottom=7pt,fontupper=\small\raggedright,#1}
+
+% Ganancias y pérdidas: tabla a lo ancho de la tarjeta
+\newenvironment{balance}{\footnotesize\renewcommand{\arraystretch}{1.3}%
+  \begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}r@{}}}{\end{tabular*}}
+\newcommand{\cabgana}{\multicolumn{2}{@{}l}{\sube\ \textbf{\color{gana}Ganamos}}\\}
+\newcommand{\cabpierde}{\multicolumn{2}{@{}l}{\baja\ \textbf{\color{pierde}Perdemos}}\\}
+\newcommand{\fila}[3]{{\color{gris}#1} & #2\flecha\textbf{#3}\\}
+
+% Cifra grande: \cifra[ancho]{valor}{etiqueta}{color de la barra}
+\newcommand{\cifra}[4][3.5]{%
+  \begin{tikzpicture}
+    \draw[#4,line width=2.5pt] (0,0) -- (#1,0);
+    \node[anchor=north west,inner sep=0pt,font=\fontsize{24}{26}\selectfont\bfseries,text=tinta] at (0,-0.22) {#2};
+    \node[anchor=north west,inner sep=0pt,font=\footnotesize,text=gris,text width=#1 cm,align=left] at (0,-1.15) {#3};
+  \end{tikzpicture}}
+
+% Punto numerado de las conclusiones
+\newcommand{\punto}[2]{%
+  \begin{tikzpicture}[baseline=(n.base)]
+    \node[circle,fill=tinta,text=white,font=\scriptsize\bfseries,inner sep=1.5pt,minimum size=0.48cm] (n) {#1};
+  \end{tikzpicture}\hspace{6pt}\parbox[t]{0.86\linewidth}{\raggedright\small #2}\par\vspace{9pt}}
+
+% Estilo común de las gráficas (números con la fuente del texto y coma decimal)
+\pgfplotsset{
+  diapo/.style={
+    axis lines*=left, axis line style={linea},
+    tick style={draw=none},
+    tick label style={font=\scriptsize,text=gris},
+    label style={font=\scriptsize,text=gris},
+    ymajorgrids, grid style={linea,line width=0.4pt},
+    /pgf/number format/.cd, use comma, fixed, assume math mode=true},
+}
+
+\title{Detección de manzanas con visión por computador clásica}
 \author{Alejandro Parra}
-\date{Visión por Computador I · Diciembre de 2026}
+\date{Diciembre de 2026}
+
+% Portada y cierre: texto a la izquierda y dos fotos a la derecha
+\newcommand{\fotosderecha}[2]{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \begin{scope}
+      \clip ($(current page.north east)+(-7.6,0)$) rectangle ++(3.75,-\paperheight);
+      \node[anchor=north] at ($(current page.north east)+(-5.725,0)$) {\includegraphics[height=\paperheight]{#1}};
+    \end{scope}
+    \begin{scope}
+      \clip ($(current page.north east)+(-3.8,0)$) rectangle ++(3.8,-\paperheight);
+      \node[anchor=north] at ($(current page.north east)+(-1.9,0)$) {\includegraphics[height=\paperheight]{#2}};
+    \end{scope}
+    \fill[white] ($(current page.north east)+(-3.85,0)$) rectangle ++(0.05,-\paperheight);
+  \end{tikzpicture}}
 
 \begin{document}
 
-% ---------------------------------------------------------------- 1
+% ================================================================ 1. Portada
 \begin{frame}[plain]
-  \vfill
-  \begin{center}
-    {\color{acento}\bfseries\Huge Detección de manzanas\\[2pt] con visión por computador clásica\par}
-    \vspace{0.8cm}
-    {\large Visión por Computador I · Universidad de Alicante\par}
+  \fotosderecha{foto_92.jpg}{foto_172.jpg}
+  \begin{minipage}[c][\textheight][c]{7.2cm}
+    \raggedright
+    {\footnotesize\color{gris}Visión por Computador I · Universidad de Alicante\par}
+    \vspace{0.45cm}
+    {\fontsize{28}{32}\selectfont\bfseries Detección\\de manzanas\par}
     \vspace{0.2cm}
-    {\large Alejandro Parra · Diciembre de 2026\par}
-  \end{center}
-  \vfill
+    {\fontsize{14}{17}\selectfont\color{gris}con visión por computador clásica\par}
+    \vspace{0.9cm}
+    {\small\bfseries Alejandro Parra\par}
+    {\small\color{gris}Diciembre de 2026\par}
+  \end{minipage}
 \end{frame}
 
-% ---------------------------------------------------------------- 2
-\begin{frame}{El problema: encontrar las manzanas del árbol de delante}
+% ================================================================ 2. El problema
+\parte{1}
+\begin{frame}{El problema: las manzanas del árbol de delante}
+  \vspace{0.15cm}
   \begin{columns}[T]
-    \begin{column}{0.46\textwidth}
-      \begin{itemize}
-        \setlength{\itemsep}{6pt}
-        \item Un robot de recolección fotografía un manzano. Hay que devolver una \textbf{máscara} con sus manzanas.
-        \item Las manzanas de los árboles del fondo y las del suelo \textbf{no cuentan}.
-        \item Solo técnicas clásicas de los temas 2 a 7. Sin redes neuronales y sin scikit-learn.
-        \item Datos: 100 imágenes para desarrollar y 30 de test.
-      \end{itemize}
+    \begin{column}{0.58\textwidth}
+      \includegraphics[width=\textwidth]{14_ejemplos_datos.jpg}\\[3pt]
+      \nota{Dos imágenes del conjunto inicial y su máscara de referencia. A la derecha, las manzanas amarillas
+      del fondo no están marcadas.}
     \end{column}
-    \begin{column}{0.54\textwidth}
-      \centering
-      \includegraphics[width=\textwidth]{14_ejemplos_datos.jpg}\\[2pt]
-      \nota{A la izquierda, manzanas amarillas. A la derecha, el árbol de delante tiene dos manzanas rojas; las amarillas del fondo no están en la máscara.}
+    \begin{column}{0.38\textwidth}
+      \begin{tarjeta}
+        \textbf{Entrada:} la foto de un manzano.\\[2pt]
+        \textbf{Salida:} una máscara con sus manzanas.
+      \end{tarjeta}
+      \vspace{0.02cm}
+      \begin{tarjeta}
+        Las manzanas de los árboles del fondo y las del suelo \textbf{no cuentan}.
+      \end{tarjeta}
+      \vspace{0.02cm}
+      \begin{tarjeta}
+        Solo técnicas \textbf{clásicas} (temas 2 a 7): sin redes neuronales ni scikit-learn.
+      \end{tarjeta}
     \end{column}
   \end{columns}
 \end{frame}
 
-% ---------------------------------------------------------------- 3
-\begin{frame}{Cómo medimos: k-fold por bloques y un test aparte}
+% ================================================================ 3. Cómo medimos
+\begin{frame}{Desarrollar con 100 imágenes, medir con 30}
+  \vspace{0.1cm}
+  \begin{columns}[T]
+    \begin{column}{0.56\textwidth}
+      \begin{tikzpicture}[x=0.68cm]
+        \foreach \i in {0,...,9} {
+          \ifnum\i=3 \fill[tinta,rounded corners=1pt] (\i,0) rectangle (\i+0.86,0.7);
+          \else \fill[linea,rounded corners=1pt] (\i,0) rectangle (\i+0.86,0.7); \fi }
+        \node[font=\scriptsize\bfseries,text=tinta] at (3.43,1.0) {valida};
+        \node[font=\scriptsize,text=gris,anchor=north west,inner sep=0pt] at (0,-0.2)
+          {100 imágenes en 10 bloques de fotogramas seguidos};
+      \end{tikzpicture}
+
+      \vspace{0.2cm}
+      \begin{itemize}\setlength{\itemsep}{5pt}\small
+        \item \textbf{K-fold por bloques.} Las imágenes vecinas casi se repiten, así que se separan por
+              bloques y no al azar. Cada bloque lo evalúa un modelo entrenado con los otros nueve.
+        \item \textbf{F1, no exactitud.} La manzana es el 4\,\% de los píxeles: no marcar nada ya da un
+              96\,\% de exactitud.
+        \item \textbf{Test aparte}, que no se usa para entrenar. Tiene dos caras muy distintas.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.4\textwidth}
+      \centering
+      \begin{minipage}[t]{0.48\linewidth}\centering
+        \includegraphics[height=4.6cm]{foto_152.jpg}\\[2pt]
+        {\scriptsize\bfseries 150--165}\\[-1pt]{\scriptsize\color{gris}buena luz}
+      \end{minipage}\hfill
+      \begin{minipage}[t]{0.48\linewidth}\centering
+        \includegraphics[height=4.6cm]{foto_172.jpg}\\[2pt]
+        {\scriptsize\bfseries 166--179}\\[-1pt]{\scriptsize\color{gris}a contraluz}
+      \end{minipage}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 4. Versión 1: el sistema
+\parte{2}
+\begin{frame}{Versión 1: dos etapas, porque un umbral no basta}
+  \vspace{0.4cm}
   \centering
-  \begin{tikzpicture}[x=0.95cm,y=1cm]
-    \foreach \i in {0,...,9} {
-      \ifnum\i=3
-        \draw[fill=acento!85,draw=white,line width=1pt] (\i,0) rectangle (\i+0.92,0.8);
-      \else
-        \draw[fill=gris!35,draw=white,line width=1pt] (\i,0) rectangle (\i+0.92,0.8);
-      \fi
-    }
-    \node[font=\footnotesize,gris] at (4.6,-0.45) {100 imágenes iniciales, en 10 bloques de imágenes consecutivas};
-    \node[font=\footnotesize,acento] at (3.46,1.15) {validación};
-    \draw[fill=cvuno!80,draw=white,line width=1pt] (11.2,0) rectangle (13.6,0.8);
-    \node[font=\footnotesize,white] at (12.4,0.4) {test};
-    \node[font=\footnotesize,gris] at (12.4,-0.45) {30 imágenes aparte};
+  \begin{tikzpicture}[
+      paso/.style={fill=fondo,rounded corners=3pt,align=center,font=\scriptsize,
+                   minimum height=1.3cm,text width=1.85cm,inner sep=3pt},
+      etapa/.style={paso,fill=vuno!12,draw=vuno,line width=0.8pt},
+      f/.style={-{Stealth[length=2mm]},gris,line width=0.8pt}]
+    \node[paso] (a) {Foto};
+    \node[paso,right=0.32cm of a] (b) {Quitar cielo\\ y tierra};
+    \node[etapa,right=0.32cm of b] (c) {\textbf{Etapa A}\\ ¿es manzana\\ este píxel?};
+    \node[paso,right=0.32cm of c] (d) {Regiones\\ candidatas};
+    \node[etapa,right=0.32cm of d] (e) {\textbf{Etapa B}\\ ¿es del árbol\\ de delante?};
+    \node[paso,right=0.32cm of e,fill=tinta,text=white] (g) {\textbf{Máscara}};
+    \foreach \p/\q in {a/b,b/c,c/d,d/e,e/g} \draw[f] (\p) -- (\q);
+    \node[below=0.12cm of c,font=\scriptsize,text=gris,align=center] {38 características\\ por píxel};
+    \node[below=0.12cm of e,font=\scriptsize,text=gris,align=center] {304 descriptores\\ por región};
   \end{tikzpicture}
 
-  \vspace{0.3cm}
-  \begin{itemize}
-    \setlength{\itemsep}{6pt}
-    \item Las imágenes son fotogramas seguidos, así que las vecinas casi se repiten. Por eso se parten por \textbf{bloques de 10}, no al azar.
-    \item Cada bloque lo evalúa un modelo entrenado con los otros nueve, y Optuna elige los parámetros con esa media.
-    \item La exactitud no sirve: la manzana es el 4\,\% de los píxeles. Usamos \textbf{F1}, \textbf{IoU}, precisión y \emph{recall}.
-    \item El test se usó una vez con la versión 1. Las versiones 2 y 3 se decidieron \textbf{después de verlo}, y lo diremos cada vez.
-  \end{itemize}
-\end{frame}
-
-% ---------------------------------------------------------------- 4
-\begin{frame}{Primer intento: un canal con un umbral no basta}
+  \vspace{0.45cm}
   \begin{columns}[T]
-    \begin{column}{0.5\textwidth}
-      \centering
-      \includegraphics[width=\textwidth]{04_separabilidad.png}\\[2pt]
-      \nota{F1 máximo al segmentar con un solo canal y un umbral.}
+    \begin{column}{0.46\textwidth}
+      \begin{tarjeta}
+        \textbf{Punto de partida.} El mejor método sin aprendizaje, un umbral sobre Cr$-$Cb y morfología,
+        se queda en \textbf{F1 0,60} y pierde la mitad de la manzana.
+      \end{tarjeta}
     \end{column}
-    \begin{column}{0.5\textwidth}
-      \begin{itemize}
-        \setlength{\itemsep}{6pt}
-        \item Ningún canal pasa de F1 0,68, y el mejor cambia entre manzanas amarillas y rojas.
-        \item El mejor método sin aprendizaje (umbral sobre Cr$-$Cb y morfología) da \textbf{F1 0,60} y deja pasar la mitad de la manzana (\emph{recall} 0,50).
-        \item Con solo color, una manzana amarilla de delante y una del fondo son iguales.
-      \end{itemize}
-      \vspace{0.2cm}
-      \textbf{Hace falta combinar mucha información y mirar la manzana entera.}
+    \begin{column}{0.46\textwidth}
+      \begin{tarjeta}
+        \textbf{Cómo se ajusta.} Random Forest en las dos etapas, con parámetros elegidos por Optuna con el
+        k-fold y el \textbf{F1} como criterio.
+      \end{tarjeta}
     \end{column}
   \end{columns}
 \end{frame}
 
-% ---------------------------------------------------------------- 5
-\begin{frame}{La propuesta: un sistema en dos etapas}
-  \centering
-  \resizebox{\textwidth}{!}{%
-  \begin{tikzpicture}[
-      caja/.style={draw=gris,rounded corners=2pt,align=center,font=\footnotesize,minimum height=1.1cm,text width=2.35cm,fill=white},
-      flecha/.style={-{Stealth[length=2mm]},thick,gris}]
-    \node[caja] (img) {Imagen};
-    \node[caja,right=0.5cm of img] (pre) {Suavizado y máscara de cielo y tierra};
-    \node[caja,right=0.5cm of pre,fill=cvuno!10] (a) {\textbf{Etapa A}\\clasificador por píxel};
-    \node[caja,right=0.5cm of a] (cand) {Umbral, morfología y Watershed};
-    \node[caja,right=0.5cm of cand,fill=cvuno!10] (b) {\textbf{Etapa B}\\clasificador por región};
-    \node[caja,right=0.5cm of b,fill=acento!12] (out) {Máscara final};
-    \foreach \x/\y in {img/pre,pre/a,a/cand,cand/b,b/out} \draw[flecha] (\x) -- (\y);
-  \end{tikzpicture}}
-
-  \vspace{0.4cm}
-  \begin{columns}[T]
-    \begin{column}{0.48\textwidth}
-      \textbf{Etapa A: ¿es manzana este píxel?}
-      \begin{itemize}
-        \setlength{\itemsep}{3pt}
-        \item 38 características: color, contexto, textura, posición.
-        \item Da un mapa de probabilidad.
-      \end{itemize}
-    \end{column}
-    \begin{column}{0.48\textwidth}
-      \textbf{Etapa B: ¿es manzana del árbol de delante?}
-      \begin{itemize}
-        \setlength{\itemsep}{3pt}
-        \item 304 descriptores por región: forma, color, textura (LBP), contexto de la imagen.
-        \item Descarta, sobre todo, las del fondo.
-      \end{itemize}
-    \end{column}
-  \end{columns}
-  \vspace{0.2cm}
-  \nota{Clasificadores de OpenCV (\texttt{cv2.ml}) o hechos a mano con NumPy. Optuna y k-fold eligen los parámetros.}
-\end{frame}
-
-% ---------------------------------------------------------------- 6
-\begin{frame}{Versión 1: funciona con buena luz y falla a contraluz}
-  \begin{columns}[T]
-    \begin{column}{0.4\textwidth}
-      \small
-      \renewcommand{\arraystretch}{1.25}
-      \begin{tabular}{lc}
-        \toprule
-        F1 de la versión 1 & \\
-        \midrule
-        K-fold (100 imágenes)  & \mejor{0,772} \\
-        Test, imágenes 150--165 & \mejor{0,735} \\
-        Test, imágenes 166--179 & \textcolor{acento}{\mejor{0,016}} \\
-        Test, las 30            & 0,468 \\
-        \bottomrule
-      \end{tabular}
-      \vspace{0.25cm}
-
-      \normalsize
-      El k-fold y las imágenes parecidas dan lo mismo. En la plantación nueva, con manzanas rojo oscuro a contraluz, casi no detecta nada.
-
-      \nota{Esta es la única cifra de test limpia.}
-    \end{column}
-    \begin{column}{0.6\textwidth}
-      \centering
-      \includegraphics[width=\textwidth]{test_img172.jpg}\\[2pt]
-      \nota{Imagen 172. Original, umbral Cr$-$Cb, Etapa A y sistema. Verde: acierto; rojo: falso positivo; azul: manzana sin detectar.}
-    \end{column}
-  \end{columns}
-\end{frame}
-
-% ---------------------------------------------------------------- 7
-\begin{frame}{Dónde se pierden las manzanas: en la Etapa A, con poca luz}
+% ================================================================ 5. Versión 1: resultado
+\begin{frame}{Versión 1: precisa con buena luz, ciega a contraluz}
+  \vspace{0.35cm}
   \begin{columns}[T]
     \begin{column}{0.54\textwidth}
-      \centering
-      \includegraphics[width=\textwidth]{13_diagnostico_etapas.png}\\[2pt]
-      \nota{Recall de los píxeles de manzana que sobrevive a cada paso (versión 2).}
-    \end{column}
-    \begin{column}{0.44\textwidth}
-      \begin{itemize}
-        \setlength{\itemsep}{6pt}
-        \item Las manzanas a contraluz tienen un brillo mediano de \textbf{45} sobre 255. En entrenamiento, entre 150 y 200.
-        \item La Etapa A les da una probabilidad mediana de \textbf{0,21}. Con buena luz, 0,82.
-        \item Con ningún umbral la Etapa A sola pasa de F1 0,29 en esas imágenes.
-      \end{itemize}
-      \vspace{0.2cm}
-      \textbf{Los filtros no son la causa. Es lo que la Etapa A ve.}
-    \end{column}
-  \end{columns}
-\end{frame}
+      \cifra{0,772}{F1 en el k-fold\\(100 imágenes)}{vuno}\hfill
+      \cifra{0,735}{F1 en el test\\con buena luz}{vuno}
 
-% ---------------------------------------------------------------- 8
-\begin{frame}{Dos cambios para encontrar más manzana}
-  \begin{columns}[T]
-    \begin{column}{0.5\textwidth}
-      \small
-      \textbf{\textcolor{cvdos}{Versión 2}: otro criterio de ajuste}
-      \begin{itemize}
-        \setlength{\itemsep}{2pt}
-        \item F-beta con $\beta=2$ en vez de F1: el \emph{recall} pesa el doble.
-        \item Máscara de cielo y tierra más conservadora.
-        \item Optuna elige ahora una \textbf{SVM RBF} en la Etapa A.
-      \end{itemize}
-      \vspace{0.25cm}
-      \textbf{\textcolor{cvtres!80!black}{Versión 3}: mover el punto de trabajo}
-      \begin{itemize}
-        \setlength{\itemsep}{2pt}
-        \item Solo se bajan dos umbrales.
-        \item Regla: entre los puntos con \emph{recall} $\ge 0{,}90$ en el k-fold, el de mayor precisión.
-        \item Sale \textbf{candidatas 0,40 y regiones 0,20}.
-      \end{itemize}
-    \end{column}
-    \begin{column}{0.5\textwidth}
-      \centering
-      \includegraphics[width=\textwidth]{10_puntos_de_trabajo.png}\\[6pt]
-      \nota{Decididas después de ver el test. El punto que elige la regla coincide con el mejor del barrido que hicimos sobre el test, así que la cifra de la versión 3 es orientativa.}
-    \end{column}
-  \end{columns}
-\end{frame}
-
-% ---------------------------------------------------------------- 9
-\begin{frame}{Comparación: más \emph{recall}, menos precisión}
-  \begin{columns}[T]
-    \begin{column}{0.6\textwidth}
-      \centering
-      \includegraphics[width=\textwidth]{12_f1_por_version.png}
-    \end{column}
-    \begin{column}{0.4\textwidth}
-      \small
-      \renewcommand{\arraystretch}{1.2}
-      \begin{tabular}{lccc}
-        \toprule
-        K-fold & P & R & P obj. \\
-        \midrule
-        \textcolor{cvuno}{Versión 1} & 0,79 & 0,75 & 0,89 \\
-        \textcolor{cvdos}{Versión 2} & 0,67 & 0,87 & 0,75 \\
-        \textcolor{cvtres!80!black}{Versión 3} & 0,59 & 0,90 & 0,61 \\
-        \bottomrule
-      \end{tabular}
-      \normalsize
-      \vspace{0.3cm}
-      \begin{itemize}
-        \setlength{\itemsep}{4pt}
-        \item A contraluz, el F1 pasa de 0,016 a \textbf{0,286}.
-        \item Con buena luz baja de 0,735 a 0,624, y la precisión por objeto de 0,90 a 0,43.
-        \item No llegamos al F1 de 0,4 que nos habíamos puesto de referencia.
-      \end{itemize}
-    \end{column}
-  \end{columns}
-\end{frame}
-
-% ---------------------------------------------------------------- 10
-\begin{frame}{Las mismas imágenes con las tres versiones}
-  \centering
-  \includegraphics[height=0.66\textheight]{11b_versiones_recorte.jpg}\\[2pt]
-  \nota{Con buena luz (152), las versiones 2 y 3 empiezan a marcar las manzanas amarillas del fondo. A contraluz (172), la 3 acierta más, con más falsos positivos. La mayoría sigue sin detectarse.}
-\end{frame}
-
-% ---------------------------------------------------------------- 11
-\begin{frame}{El sistema final: la versión 3}
-  \begin{columns}[T]
-    \begin{column}{0.36\textwidth}
-      \centering
-      \includegraphics[height=0.72\textheight]{15_mapas_probabilidad.jpg}
-    \end{column}
-    \begin{column}{0.62\textwidth}
-      \begin{itemize}
-        \setlength{\itemsep}{5pt}
-        \item \textbf{Etapa A:} SVM RBF que da un mapa de probabilidad por píxel (el del centro).
-        \item \textbf{Etapa B:} candidatas con probabilidad $>0{,}40$ (derecha) y regiones aceptadas con $\ge 0{,}20$.
-        \item \textbf{Por qué esta:} es la única que detecta algo con mala luz (F1 0,286 frente a 0,016) y cumple \emph{recall} $\ge 0{,}90$ en el k-fold.
-        \item \textbf{Lo que cuesta:} precisión por objeto de 0,43 con buena luz.
-        \item La cifra de test es orientativa; la limpia es la de la versión 1.
-      \end{itemize}
-    \end{column}
-  \end{columns}
-  \vfill
-  \nota{La Etapa B se entrena con mapas \emph{out-of-fold}. Tabla completa de entrenamiento, validación y test en la memoria (sección 12): de entrenamiento solo hay una cifra, la del umbral fijo (0,664).}
-\end{frame}
-
-% ---------------------------------------------------------------- 12
-\begin{frame}{Conclusiones}
-  \begin{columns}[T]
-    \begin{column}{0.54\textwidth}
-      \begin{itemize}
-        \setlength{\itemsep}{6pt}
-        \item Un canal con un umbral no basta (F1 0,60). Un clasificador por píxel y otro por región sí mejoran: la Etapa B sube la precisión por objeto de 0,75 a 0,89.
-        \item El k-fold dio 0,772 y no podía avisar de lo que no estaba en los datos: a contraluz, la versión 1 llegaba a 0,016.
-        \item El fallo está en la Etapa A. Mover el punto de trabajo ayuda (0,286), pero cuesta precisión.
-        \item Las cifras de test de las versiones 2 y 3 son orientativas.
-      \end{itemize}
+      \vspace{0.45cm}
+      \cifra{0,016}{F1 en el test a contraluz:\\casi no detecta nada}{pierde}\hfill
+      \cifra{0,899}{precisión por objeto:\\si marca algo, acierta}{vuno}
     \end{column}
     \begin{column}{0.42\textwidth}
-      \textbf{Qué haríamos ahora}
-      \begin{itemize}
-        \setlength{\itemsep}{6pt}
-        \item Normalizar la iluminación antes de extraer características (CLAHE).
-        \item Usar características que no dependan del brillo (cromaticidad normalizada).
-        \item Entrenar también con copias oscurecidas y validarlo con el k-fold, sin tocar el test.
-      \end{itemize}
+      \begin{tarjeta}
+        \textbf{Frente al umbral simple}\\[3pt]
+        \begin{balance}
+          \cabgana
+          \fila{F1 con buena luz}{0,606}{0,735}
+          \fila{Precisión por objeto}{0,622}{0,899}
+          \cabpierde
+          \fila{F1 a contraluz}{0,074}{0,016}
+        \end{balance}
+      \end{tarjeta}
+      \vspace{0.15cm}
+      \nota{Es la única cifra de test limpia: se midió una vez, sin haber ajustado nada después.}
     \end{column}
   \end{columns}
+\end{frame}
+
+% ================================================================ 6. Versión 2
+\begin{frame}{Versión 2: ajustar para encontrar más manzana}
+  \vspace{0.35cm}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \etiqueta{vdos}{Qué cambiamos}
+      \vspace{0.15cm}
+      \begin{itemize}\setlength{\itemsep}{8pt}\small
+        \item \textbf{Criterio F-beta con $\beta = 2$} en vez de F1: encontrar manzana pesa el doble que no
+              equivocarse.
+        \item \textbf{Máscara de cielo y tierra más prudente:} pierde como mucho el 0,1\,\% de la manzana.
+        \item Con el nuevo criterio, Optuna elige una \textbf{SVM RBF} en la Etapa A.
+      \end{itemize}
+      \vspace{0.25cm}
+      \nota{Decidida después de ver el test. Los valores los eligió Optuna con el k-fold, pero su cifra de
+      test es orientativa.}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{tarjeta}
+        \textbf{Frente a la versión 1}\\[3pt]
+        \begin{balance}
+          \cabgana
+          \fila{\emph{Recall} en el k-fold}{0,751}{0,867}
+          \fila{F1 a contraluz}{0,016}{0,178}
+          \fila{F1 en las 30 de test}{0,468}{0,497}
+          \cabpierde
+          \fila{Precisión en el k-fold}{0,794}{0,665}
+          \fila{F1 con buena luz}{0,735}{0,669}
+          \fila{Precisión por objeto, buena luz}{0,899}{0,564}
+        \end{balance}
+      \end{tarjeta}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 7. Diagnóstico
+\begin{frame}{Diagnóstico: la Etapa A no ve manzanas a contraluz}
+  \vspace{0.2cm}
+  \begin{columns}[T]
+    \begin{column}{0.6\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[diapo, width=8.2cm, height=5.3cm,
+            ymin=0, ymax=1.05, ytick={0,0.25,0.5,0.75,1},
+            yticklabels={0\,\%,25\,\%,50\,\%,75\,\%,100\,\%},
+            xmin=-0.15, xmax=4.15, xtick={0,1,2,3,4},
+            xticklabels={Inicio,{Cielo y\\tierra},{Etapa A\\(prob. $>$ 0,5)},{Regiones\\candidatas},{Etapa B}},
+            xticklabel style={align=center},
+            ylabel={Manzana que sobrevive}, clip=false]
+          \addplot[gris!80!tinta, line width=1.6pt, mark=*, mark size=2.2pt]
+            coordinates {(0,1)(1,1.0)(2,0.824)(3,0.806)(4,0.767)};
+          \addplot[contraluz, line width=1.6pt, mark=*, mark size=2.2pt]
+            coordinates {(0,1)(1,0.987)(2,0.205)(3,0.191)(4,0.101)};
+          \node[anchor=south east,font=\scriptsize\bfseries,text=tinta] at (axis cs:4.05,0.80) {Buena luz};
+          \node[anchor=south east,font=\scriptsize\bfseries,text=tinta] at (axis cs:4.05,0.14) {Contraluz};
+        \end{axis}
+      \end{tikzpicture}\\[1pt]
+      \nota{Con los modelos de la versión 2, en las imágenes de test.}
+    \end{column}
+    \begin{column}{0.36\textwidth}
+      \cifra[4.4]{0,82 vs 0,21}{probabilidad mediana que la Etapa A da a la manzana, con buena luz y a contraluz}{contraluz}
+
+      \vspace{0.25cm}
+      \cifra[4.4]{45 de 255}{brillo mediano de la manzana a contraluz (entre 150 y 200 en entrenamiento)}{contraluz}
+
+      \vspace{0.3cm}
+      {\small\raggedright\textbf{Casi toda se pierde en la Etapa A.} Los filtros de después solo pueden
+      recuperar una parte.\par}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 8. Versión 3
+\begin{frame}{Versión 3: aflojar los filtros a cambio de precisión}
+  \vspace{0.35cm}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \etiqueta{vtres}{Qué cambiamos}
+      \vspace{0.15cm}
+      \begin{itemize}\setlength{\itemsep}{8pt}\small
+        \item Los modelos son los de la versión 2. Solo bajamos \textbf{dos umbrales}: el que pasa el mapa
+              de la Etapa A a candidatas y el que acepta regiones en la Etapa B.
+        \item \textbf{Regla fijada antes de ejecutar:} entre los puntos que encuentran al menos el 90\,\% de la
+              manzana en el k-fold, el más preciso.
+        \item Resultado: candidatas \textbf{0,50\flecha 0,40} y regiones \textbf{0,30\flecha 0,20}.
+      \end{itemize}
+      \vspace{0.25cm}
+      \nota{Antes de fijar la regla miramos un barrido sobre el test, y el punto elegido coincide con su mejor
+      valor a contraluz. Su cifra de test es orientativa.}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{tarjeta}
+        \textbf{Frente a la versión 2}\\[3pt]
+        \begin{balance}
+          \cabgana
+          \fila{\emph{Recall} en el k-fold}{0,867}{0,903}
+          \fila{F1 a contraluz}{0,178}{0,286}
+          \fila{F1 en las 30 de test}{0,497}{0,501}
+          \cabpierde
+          \fila{Precisión en el k-fold}{0,665}{0,585}
+          \fila{F1 con buena luz}{0,669}{0,624}
+          \fila{Precisión por objeto, buena luz}{0,564}{0,427}
+        \end{balance}
+      \end{tarjeta}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 9. Comparación
+\begin{frame}{Las tres versiones: más \emph{recall}, menos precisión}
+  \vspace{0.1cm}
+  \begin{columns}[T]
+    \begin{column}{0.37\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[diapo, width=5.9cm, height=4.6cm,
+            xmin=0.72, xmax=0.94, ymin=0.55, ymax=0.83,
+            xtick={0.75,0.80,0.85,0.90}, ytick={0.6,0.7,0.8},
+            xticklabel style={/pgf/number format/precision=2},
+            xmajorgrids, xlabel={\emph{Recall}}, ylabel={Precisión},
+            title={\scriptsize\bfseries\color{tinta}Precisión y \emph{recall} en el k-fold}, clip=false]
+          \draw[gris,dashed,line width=0.6pt] (axis cs:0.90,0.55) -- (axis cs:0.90,0.83);
+          \draw[-{Stealth[length=2mm]},gris,line width=0.8pt,shorten >=5pt,shorten <=5pt]
+            (axis cs:0.751,0.794) -- (axis cs:0.867,0.665);
+          \draw[-{Stealth[length=2mm]},gris,line width=0.8pt,shorten >=5pt,shorten <=5pt]
+            (axis cs:0.867,0.665) -- (axis cs:0.903,0.585);
+          \addplot[only marks,mark=*,mark size=4pt,fill=vuno,draw=white,line width=1pt] coordinates {(0.751,0.794)};
+          \addplot[only marks,mark=*,mark size=4pt,fill=vdos,draw=white,line width=1pt] coordinates {(0.867,0.665)};
+          \addplot[only marks,mark=*,mark size=4pt,fill=vtres,draw=white,line width=1pt] coordinates {(0.903,0.585)};
+          \node[anchor=west,font=\scriptsize\bfseries,text=tinta] at (axis cs:0.758,0.794) {V1};
+          \node[anchor=south west,font=\scriptsize\bfseries,text=tinta] at (axis cs:0.869,0.670) {V2};
+          \node[anchor=east,font=\scriptsize\bfseries,text=tinta] at (axis cs:0.897,0.585) {V3};
+          \node[anchor=north east,font=\tiny,text=gris,align=right] at (axis cs:0.898,0.83) {requisito\\de la V3};
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.6\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[diapo, width=8.6cm, height=4.6cm,
+            ybar=1.5pt, bar width=8pt, ymin=0, ymax=1.0, ytick={0,0.2,0.4,0.6,0.8},
+            symbolic x coords={kf,bl,cl,t30}, xtick=data,
+            xticklabels={{K-fold},{Test, buena luz},{Test, contraluz},{Test, las 30}},
+            enlarge x limits=0.15,
+            ylabel={F1 por píxel},
+            nodes near coords, nodes near coords style={font=\tiny,text=gris,rotate=90,anchor=west,inner sep=2pt,
+              /pgf/number format/.cd,fixed,fixed zerofill,precision=2,use comma,assume math mode=true},
+            area legend,
+            legend style={draw=none,fill=none,font=\scriptsize,legend columns=3,
+              at={(0.5,1.0)},anchor=south,/tikz/every even column/.append style={column sep=6pt}}]
+          \addplot[fill=vuno,draw=vuno]  coordinates {(kf,0.772)(bl,0.735)(cl,0.016)(t30,0.468)};
+          \addplot[fill=vdos,draw=vdos]  coordinates {(kf,0.753)(bl,0.669)(cl,0.178)(t30,0.497)};
+          \addplot[fill=vtres,draw=vtres] coordinates {(kf,0.710)(bl,0.624)(cl,0.286)(t30,0.501)};
+          \legend{Versión 1,Versión 2,Versión 3}
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+  \vspace{0.1cm}
+  \begin{tarjeta}[halign=center]
+    De la versión 1 a la 3: a contraluz, \textbf{0,016\flecha 0,286}; con buena luz, \textbf{0,735\flecha 0,624};
+    precisión por objeto con buena luz, \textbf{0,90\flecha 0,43}.
+  \end{tarjeta}
+\end{frame}
+
+% ================================================================ 10. En imágenes
+\begin{frame}{Lo mismo, en imágenes}
+  \vspace{0.1cm}
+  \centering
+  \includegraphics[height=0.64\textheight]{11b_versiones_recorte.jpg}\\[4pt]
+  {\footnotesize
+  \tikz\fill[green!70!black] (0,0) rectangle (0.22,0.22); Acierto\hspace{0.5cm}
+  \tikz\fill[red!80!black] (0,0) rectangle (0.22,0.22); Falso positivo\hspace{0.5cm}
+  \tikz\fill[blue!70] (0,0) rectangle (0.22,0.22); Manzana sin detectar\par}
+  \vspace{3pt}
+  \nota{Con buena luz (152), las versiones 2 y 3 marcan manzanas amarillas del fondo. A contraluz (172), la 3
+  acierta algunas más, pero la mayoría sigue sin detectarse.}
+\end{frame}
+
+% ================================================================ 11. Sistema final
+\parte{3}
+\begin{frame}{Sistema final: la versión 3}
+  \vspace{0.2cm}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \begin{tikzpicture}[
+          paso/.style={fill=fondo,rounded corners=3pt,font=\small,minimum height=0.95cm,
+                       text width=5.6cm,inner xsep=8pt,align=left},
+          f/.style={-{Stealth[length=2mm]},gris,line width=0.8pt}]
+        \node[paso] (a) {\textbf{Preprocesado}\\{\footnotesize\color{gris}media resolución, suavizado, sin cielo ni tierra}};
+        \node[paso,below=0.25cm of a,fill=vtres!14] (b) {\textbf{Etapa A:} SVM RBF\\{\footnotesize\color{gris}38 características por píxel}};
+        \node[paso,below=0.25cm of b] (c) {\textbf{Candidatas:} probabilidad desde 0,40\\{\footnotesize\color{gris}morfología y Watershed}};
+        \node[paso,below=0.25cm of c,fill=vtres!14] (d) {\textbf{Etapa B:} Random Forest\\{\footnotesize\color{gris}304 descriptores; acepta desde 0,20}};
+        \foreach \p/\q in {a/b,b/c,c/d} \draw[f] (\p) -- (\q);
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \textbf{Por qué esta}
+      \begin{itemize}\setlength{\itemsep}{5pt}\small
+        \item Es la única que \textbf{detecta algo a contraluz} (F1 0,286 frente a 0,016), y un robot trabaja con la
+              luz que haya.
+        \item Encuentra el \textbf{90\,\%} de la manzana en el k-fold.
+        \item Es la que mejor F1 saca en las 30 imágenes de test (0,501).
+      \end{itemize}
+      \vspace{0.1cm}
+      \textbf{Lo que cuesta}
+      \begin{itemize}\small
+        \item Con buena luz, más falsas alarmas: precisión por objeto de 0,43.
+      \end{itemize}
+      \vspace{0.1cm}
+      \nota{Si importara más no equivocarse, la elegida sería la versión 1. Su F1 de 0,735 con buena luz es
+      también la única cifra de test limpia.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 12. Conclusiones
+\parte{4}
+\begin{frame}{Conclusiones}
+  \vspace{0.4cm}
+  \begin{columns}[T]
+    \begin{column}{0.56\textwidth}
+      \punto{1}{Dos etapas superan claramente a un umbral: en el test con buena luz, F1 \textbf{0,606\flecha 0,735}.}
+      \punto{2}{El k-fold no avisa de lo que no está en los datos: a contraluz, la versión 1 se quedó en
+                \textbf{0,016}.}
+      \punto{3}{El límite está en la Etapa A. Aflojar los filtros sube el F1 a contraluz a \textbf{0,286}, pero
+                cuesta precisión.}
+      \punto{4}{Elegir versión es elegir punto de trabajo: más \emph{recall} o más precisión, según lo que
+                necesite el robot.}
+    \end{column}
+    \begin{column}{0.4\textwidth}
+      \begin{tarjeta}
+        \textbf{Qué haríamos ahora}
+        \begin{itemize}\setlength{\itemsep}{5pt}
+          \item Normalizar la iluminación antes de extraer características (CLAHE).
+          \item Usar características que no dependan del brillo (cromaticidad normalizada).
+          \item Entrenar también con copias oscurecidas y validarlo con el k-fold, sin tocar el test.
+        \end{itemize}
+      \end{tarjeta}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 13. Cierre
+\parte{0}
+\begin{frame}[plain]
+  \fotosderecha{foto_35.jpg}{foto_152.jpg}
+  \begin{minipage}[c][\textheight][c]{7.2cm}
+    \raggedright
+    {\fontsize{30}{34}\selectfont\bfseries Gracias\par}
+    \vspace{0.3cm}
+    {\fontsize{14}{17}\selectfont\color{gris}¿Preguntas?\par}
+  \end{minipage}
 \end{frame}
 
 \end{document}
