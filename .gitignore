@@ -2,3 +2,5 @@
 __pycache__/
 .ipynb_checkpoints/
 .DS_Store
+ejecucion*.log
+resultados/v2_fbeta/proyecto_manzanas_v2_ejecutado.ipynb

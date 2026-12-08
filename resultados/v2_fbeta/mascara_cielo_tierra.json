@@ -1,0 +1,10 @@
+{
+  "params": {
+    "s_cielo": 22,
+    "v_cielo": 167,
+    "s_tierra": 58,
+    "v_tierra": 174
+  },
+  "manzana_perdida_pct": 0.07411324658480756,
+  "fondo_quitado_pct": 11.214682502123642
+}

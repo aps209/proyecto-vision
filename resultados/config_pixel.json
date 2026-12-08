@@ -1,7 +1,5 @@
 {
-  "tipo": "rf",
-  "n_arboles": 150,
-  "profundidad": 22,
-  "min_muestras": 2,
-  "frac_caract": 0.4975676870559318
+  "tipo": "svm_rbf",
+  "C": 9.698791074687179,
+  "gamma_rel": 0.47661350718888795
 }
